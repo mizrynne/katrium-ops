@@ -19,7 +19,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       whileTap={{ scale: disabled || isLoading ? 1 : 0.99 }}
       onClick={onClick}
       disabled={disabled || isLoading}
-      className="w-full h-12 px-5 bg-white hover:bg-gray-50/75 border border-gray-200 hover:border-gray-300 rounded-xl flex items-center justify-center gap-3 text-sm font-semibold text-gray-800 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition-all duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+     className="w-full h-12 px-5 bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] rounded-xl flex items-center justify-center gap-3 text-sm font-medium text-[var(--text-primary)] shadow-2xs transition-all duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cta)]"
     >
       {isLoading ? (
         <svg

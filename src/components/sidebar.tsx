@@ -1,40 +1,66 @@
 import { useMemo, useState } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 import { motion } from 'framer-motion';
-import { LayoutDashboard, Calendar, PanelLeft, PanelLeftClose, PanelLeftOpen, User, LogOut, House, Users, Calculator, FileText, BookOpen } from 'lucide-react';
+import {
+    LayoutDashboard,
+    Calendar,
+    PanelLeft,
+    PanelLeftClose,
+    PanelLeftOpen,
+    User,
+    LogOut,
+    House,
+    Users,
+    Calculator,
+    FileText,
+    Sun,
+    Moon,
+    X,
+} from 'lucide-react';
 import { useUiStore } from '@/stores/use-ui-store';
 import { useAuthStore } from '@/stores/use-auth-store';
 import { api } from '@/lib/axios';
-import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
+import { PwaInstallButton } from '@/components/shell/pwa-install-button';
 
-export function Sidebar() {
-    const { isSidebarOpen, toggleSidebar } = useUiStore();
+interface SidebarProps {
+    variant?: 'desktop' | 'mobile';
+    onNavigate?: () => void;
+    className?: string;
+}
+
+export function Sidebar({
+    variant = 'desktop',
+    onNavigate,
+    className,
+}: SidebarProps) {
+    const { isSidebarOpen, toggleSidebar, theme, toggleTheme } = useUiStore();
     const { user, logout } = useAuthStore();
     const navigate = useNavigate();
     const [isLogoHovered, setIsLogoHovered] = useState(false);
     const [isMenuHovered, setIsMenuHovered] = useState(false);
 
+    const isMobile = variant === 'mobile';
+    const isExpanded = isMobile ? true : isSidebarOpen;
+
     const handleLogout = async () => {
         try {
             await api.post('/auth/logout');
         } catch (error) {
-            console.error('Server logout failed, proceeding with local cleanup', error);
+            console.warn('Server logout failed', error);
         } finally {
             logout();
+            onNavigate?.();
             navigate('/login', { replace: true });
         }
     };
 
-    // Filter nav items based on user permissions
     const filteredNavItems = useMemo(() => {
-        // Define all possible routes with their required permissions
         const allNavItems = [
-            { name: 'Dashboard', path: '/', icon: LayoutDashboard }, // Accessible to all authenticated users
+            { name: 'Dashboard', path: '/', icon: LayoutDashboard },
             { name: 'Booking Calendar', path: '/calendar', icon: Calendar, permissions: ['view:calendar', 'manage:calendar'] },
-            { name: 'Booking Portal', path: '/booking', icon: BookOpen, permissions: ['manage:bookings'] },
-            { name: 'Guest Management', path: '/guests', icon: User, permissions: ['manage:guests'] },
-            { name: 'Unit Management', path: '/units', icon: House, permissions: ['manage:units'] },
+            { name: 'Guest Management', path: '/guests', icon: User, permissions: ['manage:guests', 'view:bookings'] },
+            { name: 'Unit Management', path: '/units', icon: House, permissions: ['view:units', 'manage:units'] },
             { name: 'Financial Ledger', path: '/ledger', icon: Calculator, permissions: ['view:financials', 'manage:financials'] },
             { name: 'Financial Reports', path: '/reports', icon: FileText, permissions: ['view:financials', 'manage:financials'] },
             { name: 'User Management', path: '/users', icon: Users, permissions: ['manage:users'] }
@@ -45,122 +71,182 @@ export function Sidebar() {
         const isSuperAdmin = user.roles.includes('Superadmin');
 
         return allNavItems.filter((item) => {
-            console.log(user)
             if (isSuperAdmin) return true;
-            
             if (!item.permissions || item.permissions.length === 0) return true;
-            
-            return item.permissions.some((permission) => user.permissions.includes(permission));
+            return item.permissions.some((permission) => (user.permissions as string[]).includes(permission));
         });
     }, [user]);
 
     return (
         <motion.aside
             initial={false}
-            animate={{ width: isSidebarOpen ? 240 : 72 }}
-            className="flex flex-col bg-neutral-800 border-r border-gray-200 h-screen sticky top-0"
+            animate={isMobile ? { width: 260 } : { width: isSidebarOpen ? 240 : 72 }}
+            className={cn(
+                'flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] h-screen sticky top-0 select-none transition-colors shrink-0',
+                className
+            )}
         >
-            <div className="flex pt-4 pl-4 pr-2 items-center">
-                <button 
-                    onClick={toggleSidebar}
-                    disabled={isSidebarOpen}
+            <div className="flex pt-5 pb-1 pl-4 pr-3 items-center">
+                <button
+                    type="button"
+                    onClick={isMobile ? undefined : toggleSidebar}
+                    disabled={isExpanded}
                     onMouseEnter={() => setIsLogoHovered(true)}
                     onMouseLeave={() => setIsLogoHovered(false)}
+                    className="cursor-pointer disabled:cursor-default"
+                    aria-label={isExpanded ? 'KM Staycations' : 'Expand sidebar'}
                 >
-                    {isLogoHovered && !isSidebarOpen ? (
-                        <div className={`center flex items-center justify-center size-8 min-w-8 object-cover rounded-lg mt-2 shrink-0 hover:bg-white/10 ${isSidebarOpen ? '' : 'ml-[2px]'}`}>
-                            <PanelLeftOpen className='size-4.5 text-emerald-200/70'/>
+                    {isLogoHovered && !isExpanded ? (
+                        <div className="flex items-center justify-center size-8 min-w-8 rounded-lg hover:bg-[var(--bg-hover)] ml-[2px]">
+                            <PanelLeftOpen className="size-4.5 text-[var(--text-secondary)]" />
                         </div>
                     ) : (
-                        <img 
-                            src="/km-logo.png" 
-                            className={`size-8 min-w-8 object-cover mt-2 rounded-lg shrink-0 ${isSidebarOpen ? '' : 'ml-[2px]'}`}
-                            alt="KatriuM Logo"
+                        <img
+                            src="/km-logo.png"
+                            className={cn(
+                                'size-8 min-w-8 object-cover rounded-lg shrink-0 ',
+                                isExpanded ? '' : 'ml-[2px]'
+                            )}
+                            alt="KM Staycations"
                         />
                     )}
                 </button>
-                {isSidebarOpen && 
+
+                {isExpanded && (
                     <>
-                        <div className="flex flex-col overflow-hidden whitespace-nowrap">
-                            <span className="text-neutral-200 font-medium text-md ml-2">KM Staycations</span>
-                            <span className="text-emerald-100/70 font-medium text-[10px] tracking-wider ml-2">K-ATRIUM</span>
-                        </div>
-                        
-                        <button 
-                            onClick={toggleSidebar}
-                            onMouseEnter={() => setIsMenuHovered(true)}
-                            onMouseLeave={() => setIsMenuHovered(false)}
-                            className="ml-auto p-1.5 mr-0.5 rounded-md shrink-0 hover:bg-white/10" 
-                        >
-                        {isMenuHovered ? (
-                            <PanelLeftClose className="size-4.5 text-emerald-200/70" />
+                        <span className="font-serif text-[var(--brand)] font-semibold text-base tracking-tight ml-2.5 whitespace-nowrap truncate">
+                            KM Staycations
+                        </span>
+
+                        {isMobile ? (
+                            <button
+                                type="button"
+                                onClick={onNavigate}
+                                className="ml-auto p-1.5 rounded-md shrink-0 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                aria-label="Close navigation menu"
+                            >
+                                <X className="size-4 text-[var(--text-secondary)]" />
+                            </button>
                         ) : (
-                            <PanelLeft className="size-4.5 text-emerald-200/70" />
+                            <button
+                                type="button"
+                                onClick={toggleSidebar}
+                                onMouseEnter={() => setIsMenuHovered(true)}
+                                onMouseLeave={() => setIsMenuHovered(false)}
+                                className="ml-auto p-1.5 rounded-md shrink-0 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                title="Collapse sidebar"
+                                aria-label="Collapse sidebar"
+                            >
+                                {isMenuHovered ? (
+                                    <PanelLeftClose className="size-4 text-[var(--text-secondary)]" />
+                                ) : (
+                                    <PanelLeft className="size-4 text-[var(--text-secondary)]" />
+                                )}
+                            </button>
                         )}
-                        </button>
                     </>
-                }
+                )}
             </div>
 
-            <nav className="flex-1 mt-3.5 px-3 py-4 space-y-1">
+            <nav className="flex-1 mt-4 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Primary Navigation">
                 {filteredNavItems.map((item) => (
                     <NavLink
                         key={item.path}
                         to={item.path}
+                        end={item.path === '/'}
+                        onClick={() => onNavigate?.()}
                         className={({ isActive }) =>
                             cn(
-                                "flex items-center gap-2 px-3 py-2 rounded-md transition-colors font-medium overflow-hidden",
-                                isActive ? "bg-[#e36f3c] text-white" : "text-[#bfd6cd] hover:bg-white/10"
+                                'flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors font-medium overflow-hidden border',
+                                isActive
+                                    ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-[var(--nav-active-border)] shadow-2xs'
+                                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                             )
                         }
                     >
-                        <div className="p-1"><item.icon className="size-3.5 shrink-0" /></div>
-                        {isSidebarOpen && <span className="text-[13px] whitespace-nowrap">{item.name}</span>}
-                    </NavLink> 
+                        <item.icon className="size-4 shrink-0 opacity-90" />
+                        {isExpanded && (
+                            <span className="text-[13px] whitespace-nowrap truncate">{item.name}</span>
+                        )}
+                    </NavLink>
                 ))}
             </nav>
 
-            {isSidebarOpen ? (
-                <div className="mx-3 my-4 pt-2 text-emerald-200/70 border-t border-gray-700 overflow-hidden">
-                    <div className="flex items-center gap-3 px-3 py-2 rounded-md transition-colors font-medium text-[#bfd6cd] whitespace-nowrap">
+            {isExpanded ? (
+                <div className="mx-3 my-4 pt-3 border-t border-[var(--border-subtle)] overflow-hidden space-y-1">
+                    <div className="flex items-center gap-3 px-2.5 py-2 rounded-lg whitespace-nowrap">
                         {user?.avatar ? (
-                            <img 
-                                src={user.avatar} 
-                                alt="Profile" 
-                                className="size-8 min-w-8 object-cover rounded-full shrink-0" 
+                            <img
+                                src={user.avatar}
+                                alt={user.name}
+                                className="size-8 min-w-8 object-cover rounded-full shrink-0 border border-[var(--border-strong)]"
                             />
                         ) : (
-                            <div className="size-8 min-w-8 rounded-full bg-neutral-700 flex items-center justify-center shrink-0">
+                            <div className="size-8 min-w-8 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
                                 <User className="size-3.5 shrink-0" />
                             </div>
                         )}
-                        <div className="flex flex-col gap-1 overflow-hidden">
-                            <h2 className="text-xs font-medium text-white truncate">{user?.name}</h2>
-                            <span className="text-[#bfd6cd] text-[10px] font-light truncate">{user?.email}</span>
+                        <div className="flex flex-col gap-0.5 overflow-hidden">
+                            <span className="text-xs font-medium text-[var(--text-primary)] truncate">{user?.name}</span>
+                            <span className="text-[var(--text-muted)] text-[10.5px] truncate">{user?.email}</span>
                         </div>
                     </div>
 
-                    <button onClick={handleLogout} className="flex w-full items-center mt-2 gap-3 px-3 py-2 rounded-md transition-colors font-medium text-[#bfd6cd] hover:bg-white/10 whitespace-nowrap">
+                    <PwaInstallButton />
+
+                    <button
+                        type="button"
+                        onClick={toggleTheme}
+                        className="flex w-full items-center gap-2.5 px-3 py-2 rounded-lg transition-colors font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                    >
+                        {theme === 'dark' ? (
+                            <Sun className="size-3.5 shrink-0" />
+                        ) : (
+                            <Moon className="size-3.5 shrink-0" />
+                        )}
+                        <span className="text-xs">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="flex w-full items-center gap-2.5 px-3 py-2 rounded-lg transition-colors font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                    >
                         <LogOut className="size-3.5 shrink-0" />
                         <span className="text-xs">Sign Out</span>
                     </button>
                 </div>
-                ) : (
-                <div className="flex pl-4.5 pb-4 rounded-md transition-colors font-medium text-[#bfd6cd] whitespace-nowrap">
+            ) : (
+                <div className="flex flex-col items-center gap-2 pb-4 pt-3 mx-3 border-t border-[var(--border-subtle)]">
+                    <PwaInstallButton compact />
+
+                    <button
+                        type="button"
+                        onClick={toggleTheme}
+                        className="size-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                    >
+                        {theme === 'dark' ? (
+                            <Sun className="size-4 shrink-0" />
+                        ) : (
+                            <Moon className="size-4 shrink-0" />
+                        )}
+                    </button>
+
                     {user?.avatar ? (
-                        <img 
-                            src={user.avatar} 
-                            alt="Profile" 
-                            className="size-8 min-w-8 object-cover rounded-full shrink-0" 
+                        <img
+                            src={user.avatar}
+                            alt={user.name}
+                            className="size-8 min-w-8 object-cover rounded-full shrink-0 border border-[var(--border-strong)]"
                         />
                     ) : (
-                        <div className="size-8 min-w-8 rounded-full bg-neutral-700 flex items-center justify-center shrink-0">
+                        <div className="size-8 min-w-8 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0">
                             <User className="size-3.5 shrink-0" />
                         </div>
                     )}
                 </div>
-                )
-            }
+            )}
         </motion.aside>
     );
 }

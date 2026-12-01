@@ -2,31 +2,30 @@ import React from 'react';
 import { useNavigate } from 'react-router';
 import { Unlink, ArrowLeft, House } from 'lucide-react';
 
-interface UnauthorizedProps {
+interface NotFoundProps {
   title?: string;
   message?: string;
   homePath?: string;
 }
 
-export const NotFound: React.FC<UnauthorizedProps> = ({
+export const NotFound: React.FC<NotFoundProps> = ({
   title = "Page Not Found",
-  message = "This page could not be found. If you believe this is an error, please contact the administration.",
+  message = "This page could not be found.",
   homePath = "/",
 }) => {
   const navigate = useNavigate();
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-100 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-md">
-        
-        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-orange-100">
-          <Unlink className="h-8 w-8 text-orange-600" />
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-8 text-center shadow-sm">
+        <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--brand-nav-bg)] text-[var(--brand)]">
+          <Unlink className="h-7 w-7" />
         </div>
 
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           {title}
         </h1>
-        <p className="mt-3 text-sm leading-relaxed text-slate-600">
+        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
           {message}
         </p>
 
@@ -34,7 +33,7 @@ export const NotFound: React.FC<UnauthorizedProps> = ({
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-neutral-100 hover:text-slate-900"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-strong)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
             Return
@@ -43,13 +42,12 @@ export const NotFound: React.FC<UnauthorizedProps> = ({
           <button
             type="button"
             onClick={() => navigate(homePath)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#e36f3c] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#c05f32]"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--cta)] px-4 py-2.5 text-sm font-medium text-[var(--cta-fg)] transition-colors hover:bg-[var(--cta-hover)] cursor-pointer"
           >
             <House className="h-4 w-4" />
             Go Home
           </button>
         </div>
-
       </div>
     </div>
   );

@@ -1,13 +1,37 @@
 import { create } from 'zustand';
+import type { RoleName, PermissionSlug } from '@/features/users/types';
 
 export interface User {
     id: number;
     name: string;
     email: string;
     avatar: string | null;
-    roles: string[];
-    permissions: string[];
+    roles: RoleName[];
+    permissions: PermissionSlug[];
 }
+
+export type AuthUser = User;
+
+export const DEMO_USER: User = {
+    id: 1,
+    name: 'Executive Admin',
+    email: 'admin@kmstaycations.com',
+    avatar: null,
+    roles: ['Superadmin'],
+    permissions: [
+        'manage:users',
+        'manage:property',
+        'manage:units',
+        'view:units',
+        'manage:guests',
+        'manage:calendar',
+        'view:calendar',
+        'manage:bookings',
+        'view:bookings',
+        'manage:financials',
+        'view:financials'
+    ]
+};
 
 interface AuthState {
     user: User | null;
@@ -16,6 +40,7 @@ interface AuthState {
     login: (user: User, token: string) => void;
     logout: () => void;
     setUser: (user: User) => void;
+    updateUser: (patch: Partial<User>) => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -34,4 +59,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     },
 
     setUser: (user) => set({ user }),
+
+    updateUser: (patch) =>
+        set((state) => ({
+            user: state.user ? { ...state.user, ...patch } : null,
+        })),
 }));

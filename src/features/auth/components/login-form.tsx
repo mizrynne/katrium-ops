@@ -25,7 +25,7 @@ export const LoginForm: React.FC = () => {
 	};
 
   return (
-    <div className="flex flex-col justify-center w-full h-full p-8 sm:p-12 lg:p-14 bg-white select-none">
+    <div className="flex flex-col justify-center w-full h-full p-8 sm:p-12 lg:p-14 bg-[var(--bg-surface)] select-none">
       <AnimatePresence mode="wait">
           <motion.div
             key="login-content"
@@ -36,7 +36,7 @@ export const LoginForm: React.FC = () => {
             className="w-full max-w-md mx-auto"
           >
             <div>
-              <h2 className="text-2xl sm:text-[28px] text-gray-900 tracking-tight">
+            <h2 className="font-serif text-3xl text-[var(--text-primary)] font-base tracking-tight">
                 Welcome back
               </h2>
               <p className="text-sm text-gray-500 mt-1.5 font-normal">
@@ -52,7 +52,7 @@ export const LoginForm: React.FC = () => {
 							{error ? (
 									<p className="text-xs text-red-500 text-center mt-3 font-normal">{error}</p>
 								) : (
-									<p className="text-xs text-gray-400 text-center mt-3 font-xs">
+									<p className="text-xs text-gray-500 text-center mt-3 font-xs">
 										Please log in with an account authorized by KM Staycations.
 									</p>
 								)}

@@ -1,5 +1,165 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-sans: "Neue Swiss", "DM Sans", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-serif: "Liberation Serif", "Tinos", "Source Serif 4", Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+:root {
+  color-scheme: light;
+  /* Warm Brown-Tinted Neutrals */
+  --bg-canvas: oklch(0.974 0.007 72);
+  --bg-sidebar: oklch(0.960 0.010 68);
+  --bg-surface: oklch(0.996 0.003 75);
+  --bg-input: oklch(0.996 0.003 75);
+  --bg-subtle: oklch(0.946 0.011 66);
+  --bg-hover: oklch(0.924 0.014 62);
+  --bg-weekend: oklch(0.962 0.008 68);
+
+  --border-subtle: oklch(0.896 0.011 64);
+  --border-strong: oklch(0.830 0.016 60);
+
+  --text-primary: oklch(0.215 0.016 48);
+  --text-secondary: oklch(0.455 0.019 52);
+  --text-muted: oklch(0.610 0.015 56);
+
+  /* Brand Brown (<30% visual share) */
+  --brand: oklch(0.395 0.045 48);
+  --brand-subtle: oklch(0.930 0.014 55);
+  --brand-nav-bg: oklch(0.885 0.022 54);
+  --brand-nav-text: oklch(0.285 0.045 45);
+  --brand-nav-border: oklch(0.820 0.028 54);
+  --brand-solid: oklch(0.435 0.050 48);
+
+  /* Off/Neutral Brown Sidebar Active State */
+  --nav-active-bg: var(--brand-nav-bg);
+  --nav-active-text: var(--brand-nav-text);
+  --nav-active-border: var(--brand-nav-border);
+
+  /* Sage Green CTA Accent */
+  --cta: oklch(0.465 0.050 145);
+  --cta-hover: oklch(0.410 0.052 145);
+  --cta-fg: oklch(0.985 0.004 95);
+  --sage-wash: oklch(0.940 0.018 145);
+  --sage-border: oklch(0.840 0.028 145);
+  --sage-text: oklch(0.375 0.046 145);
+
+  /* Semantic Status */
+  --warn-wash: oklch(0.958 0.020 82);
+  --warn-border: oklch(0.865 0.042 80);
+  --warn-text: oklch(0.495 0.085 75);
+
+  --danger: oklch(0.505 0.105 25);
+  --danger-hover: oklch(0.440 0.105 25);
+  --danger-wash: oklch(0.955 0.018 25);
+  --danger-border: oklch(0.855 0.042 25);
+  --danger-text: oklch(0.455 0.100 25);
+
+  /* Calendar Highlights */
+  --today-col: oklch(0.952 0.015 145 / 0.55);
+  --today-header: oklch(0.935 0.020 145);
+
+  --shadow-card: 0 18px 45px -18px oklch(0.220 0.025 48 / 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+  /* Warm Americano Coffee Off-Black Neutrals */
+  --bg-canvas: oklch(0.152 0.010 48);
+  --bg-sidebar: oklch(0.178 0.012 48);
+  --bg-surface: oklch(0.202 0.012 48);
+  --bg-input: oklch(0.168 0.011 48);
+  --bg-subtle: oklch(0.240 0.014 50);
+  --bg-hover: oklch(0.272 0.016 50);
+  --bg-weekend: oklch(0.186 0.011 48);
+
+  --border-subtle: oklch(0.288 0.014 50);
+  --border-strong: oklch(0.350 0.017 52);
+
+  --text-primary: oklch(0.935 0.008 72);
+  --text-secondary: oklch(0.750 0.012 65);
+  --text-muted: oklch(0.585 0.012 58);
+
+  /* Brand Off/Neutral Brown (<30% visual share) */
+  --brand: oklch(0.680 0.055 55);
+  --brand-subtle: oklch(0.250 0.022 48);
+  --brand-nav-bg: oklch(0.275 0.028 48);
+  --brand-nav-text: oklch(0.935 0.018 65);
+  --brand-nav-border: oklch(0.360 0.032 50);
+  --brand-solid: oklch(0.480 0.052 48);
+
+  /* Off/Neutral Brown Sidebar Active State */
+  --nav-active-bg: var(--brand-nav-bg);
+  --nav-active-text: var(--brand-nav-text);
+  --nav-active-border: var(--brand-nav-border);
+
+  /* Sage Green CTA Accent */
+  --cta: oklch(0.475 0.052 145);
+  --cta-hover: oklch(0.530 0.054 145);
+  --cta-fg: oklch(0.985 0.004 95);
+  --sage-wash: oklch(0.225 0.024 145);
+  --sage-border: oklch(0.335 0.036 145);
+  --sage-text: oklch(0.775 0.055 145);
+
+  /* Semantic Status */
+  --warn-wash: oklch(0.225 0.026 75);
+  --warn-border: oklch(0.345 0.044 75);
+  --warn-text: oklch(0.805 0.065 80);
+
+  --danger: oklch(0.515 0.115 25);
+  --danger-hover: oklch(0.570 0.115 25);
+  --danger-wash: oklch(0.225 0.034 25);
+  --danger-border: oklch(0.345 0.054 25);
+  --danger-text: oklch(0.795 0.082 25);
+
+  /* Calendar Highlights */
+  --today-col: oklch(0.230 0.022 145 / 0.45);
+  --today-header: oklch(0.245 0.028 145);
+
+  --shadow-card: 0 18px 45px -18px oklch(0.080 0.015 45 / 0.65);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1 {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+}
+
+/* Warm Americano dark-mode Leaflet integration */
+.dark .leaflet-tile-pane {
+  filter: brightness(0.80) contrast(1.06) saturate(0.85);
+}
+
+.dark .leaflet-control-zoom a {
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+.dark .leaflet-control-attribution {
+  background-color: var(--bg-surface) !important;
+  color: var(--text-secondary) !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: var(--sage-text) !important;
+}
+
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
 }
