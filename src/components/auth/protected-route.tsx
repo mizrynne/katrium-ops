@@ -12,7 +12,7 @@ export function ProtectedRoute({ requiredPermissions }: { requiredPermissions?: 
 
     if (!isSuperAdmin && requiredPermissions && requiredPermissions.length > 0) {
         const hasRequiredPermission = requiredPermissions.some((permission) => 
-            user.permissions.includes(permission)
+            (user.permissions as string[]).includes(permission)
         );
         
         if (!hasRequiredPermission) {
