@@ -16,6 +16,7 @@
   --bg-input: oklch(0.996 0.003 75);
   --bg-subtle: oklch(0.946 0.011 66);
   --bg-hover: oklch(0.924 0.014 62);
+  --bg-table-header: oklch(0.896 0.020 55);
   --bg-weekend: oklch(0.962 0.008 68);
 
   --border-subtle: oklch(0.896 0.011 64);
@@ -61,6 +62,10 @@
   --today-col: oklch(0.952 0.015 145 / 0.55);
   --today-header: oklch(0.935 0.020 145);
 
+  /* Scrollbar Thumb (warm taupe on linen canvas) */
+  --scrollbar-thumb: oklch(0.740 0.018 58 / 0.45);
+  --scrollbar-thumb-hover: oklch(0.620 0.022 54 / 0.72);
+
   --shadow-card: 0 18px 45px -18px oklch(0.220 0.025 48 / 0.12);
 }
 
@@ -73,6 +78,7 @@
   --bg-input: oklch(0.168 0.011 48);
   --bg-subtle: oklch(0.240 0.014 50);
   --bg-hover: oklch(0.272 0.016 50);
+  --bg-table-header: oklch(0.305 0.024 50);
   --bg-weekend: oklch(0.186 0.011 48);
 
   --border-subtle: oklch(0.288 0.014 50);
@@ -118,6 +124,10 @@
   --today-col: oklch(0.230 0.022 145 / 0.45);
   --today-header: oklch(0.245 0.028 145);
 
+  /* Scrollbar Thumb (warm taupe on coffee canvas) */
+  --scrollbar-thumb: oklch(0.420 0.018 52 / 0.55);
+  --scrollbar-thumb-hover: oklch(0.540 0.020 54 / 0.80);
+
   --shadow-card: 0 18px 45px -18px oklch(0.080 0.015 45 / 0.65);
 }
 
@@ -135,6 +145,87 @@
   h1 {
     font-family: var(--font-serif);
     text-wrap: balance;
+  }
+}
+
+/* Global thin, transparent-track warm-taupe scrollbar across viewports, components, and modals */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover,
+*.is-scrolling {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+
+*:hover::-webkit-scrollbar-thumb,
+*.is-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* Lock layout geometry across vertical and bi-directional scroll containers (viewports, drawers, modals, panels) */
+.overflow-y-auto,
+.overflow-y-scroll,
+.overflow-auto,
+.app-scroll-container {
+  scrollbar-gutter: stable;
+}
+
+.table-body-scroll {
+  scrollbar-gutter: auto;
+}
+
+/* Sticky opaque table header with stronger warm-brown surface */
+.sticky-table-head th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--bg-table-header);
+  color: var(--brand-nav-text);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+}
+
+@keyframes table-slide-up-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-table-enter {
+  animation: table-slide-up-fade-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-table-enter {
+    animation: none;
   }
 }
 

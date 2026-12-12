@@ -1,70 +1,86 @@
 // KatriuM API contract: Property Types
-// Source: property-unit-management.openapi.json & backend specification
+
+export interface ApiValidationError {
+  message: string;
+  errors: Record<string, string[]>;
+}
+
+export interface ApiMessageError {
+  message: string;
+}
 
 export interface PropertyUnitSummary {
   id: number;
+  property_id?: number;
+  parent_id?: number | null;
   name: string;
+  unit_number?: string;
+  code?: string;
+  owner_code?: string;
+  display_code?: string;
+  base_rate?: number | null;
+  effective_rate?: number | null;
   is_active: boolean;
   capacity?: number;
+  qty?: number;
+  max_adults?: number | null;
+  max_children?: number | null;
+  partner_id?: number | null;
 }
 
-export interface Property {
+export interface PropertyResource {
   id: number;
+  beds24_id?: string | null;          // staff only (key absent for Partners)
+  code: string;                       // 3-6 chars A-Z0-9, unique, immutable. e.g. "AZNP"
   name: string;
-  currency: string; // default "PHP"
-  timezone: string; // default "Asia/Manila"
+  base_rate?: number | null;          // staff only (key absent for Partners). Default nightly rate
+  currency: string;                   // ISO 4217, e.g. "PHP"
+  timezone: string | null;            // IANA, e.g. "Asia/Manila"
   address: string | null;
   city: string | null;
   state: string | null;
   zip: string | null;
-  country: string; // default "PH"
+  country: string | null;             // ISO 3166-1 alpha-2, e.g. "PH"
   latitude: number | null;
   longitude: number | null;
-  check_in_time: string | null; // "HH:mm" e.g. "14:00"
-  check_out_time: string | null; // "HH:mm" e.g. "12:00"
+  check_in_time: string | null;       // "HH:mm"
+  check_out_time: string | null;      // "HH:mm"
   is_active: boolean;
-  units_count?: number;
-  units?: PropertyUnitSummary[];
-  beds24_id?: string | number | null;
+  units_count?: number;               // present on list and show
+  units?: PropertyUnitSummary[];      // present on GET /properties/{id} only
   created_at?: string | null;
   updated_at?: string | null;
 }
 
-export interface StorePropertyRequest {
-  name: string;
-  currency?: string;
-  timezone?: string;
-  country?: string;
-  address?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zip?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  check_in_time?: string;
-  check_out_time?: string;
-  beds24_id?: string | number | null;
-}
+export type Property = PropertyResource;
 
-export interface UpdatePropertyRequest {
-  name?: string;
-  currency?: string;
-  timezone?: string;
-  country?: string;
+export interface StorePropertyBody {
+  name: string;                       // required
+  currency: string;                   // required, ISO 4217, e.g. "PHP"
+  timezone: string;                   // required, e.g. "Asia/Manila"
+  code?: string | null;               // optional. 3-6 chars A-Z0-9, uppercased by server. Omit to auto-generate
+  base_rate?: number | null;          // optional. 0..99999999.99
+  beds24_id?: string | null;
   address?: string | null;
   city?: string | null;
   state?: string | null;
   zip?: string | null;
+  country?: string | null;            // ISO 3166-1 alpha-2
   latitude?: number | null;
   longitude?: number | null;
-  check_in_time?: string;
-  check_out_time?: string;
-  beds24_id?: string | number | null;
+  check_in_time?: string | null;      // "HH:mm"
+  check_out_time?: string | null;     // "HH:mm"
   is_active?: boolean;
 }
 
+// Sending `code` returns 422 on `code` (immutable).
+export type UpdatePropertyBody = Partial<Omit<StorePropertyBody, 'code'>>;
+
+export type StorePropertyRequest = StorePropertyBody;
+export type UpdatePropertyRequest = UpdatePropertyBody;
+
 export interface PaginatedPropertiesResponse {
-  data: Property[];
+  data: PropertyResource[];
   links: {
     first: string | null;
     last: string | null;

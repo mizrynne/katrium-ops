@@ -482,7 +482,7 @@ function BookingFormDialog({
                         <span />
                       )}
                       {selectedGuest.total_stays !== undefined && (
-                        <span>{selectedGuest.total_stays} stay(s)</span>
+                        <span>{selectedGuest.total_stays} completed stay(s)</span>
                       )}
                     </div>
                   )}

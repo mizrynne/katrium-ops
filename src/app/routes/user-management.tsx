@@ -188,10 +188,10 @@ export default function UserManagement() {
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="flex flex-col min-h-[540px] h-[calc(100dvh-6.25rem)] md:h-[calc(100vh-3rem)] lg:h-[calc(100vh-3.5rem)] gap-5">
       {notification && (
         <div
-          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+          className={`shrink-0 p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
             notification.type === 'success'
               ? 'bg-[var(--sage-wash)] border-[var(--sage-border)] text-[var(--sage-text)]'
               : 'bg-[var(--danger-wash)] border-[var(--danger-border)] text-[var(--danger-text)]'
@@ -214,7 +214,7 @@ export default function UserManagement() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <div className="shrink-0 flex items-center justify-between">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
           User Management
         </h1>

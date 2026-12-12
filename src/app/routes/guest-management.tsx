@@ -32,8 +32,8 @@ export default function GuestManagement() {
 
   const isSuperadmin = currentUser?.roles.includes('Superadmin') ?? false;
   const isManager = currentUser?.roles.includes('Manager') ?? false;
-  const isStaff = isSuperadmin || isManager || (currentUser?.permissions.includes('manage:guests') ?? false);
-  const canManageGuests = isStaff;
+  const canManageGuests = isSuperadmin || (currentUser?.permissions.includes('manage:guests') ?? false);
+  const isStaff = isSuperadmin || isManager || canManageGuests;
 
   const [searchTerm, setSearchTerm] = useState('');
   const [tagFilter, setTagFilter] = useState<GuestTag | 'ALL'>('ALL');
@@ -101,7 +101,7 @@ export default function GuestManagement() {
   const displayGuests =
     isStaff && returningFilter
       ? allGuests.filter(
-          (g) => g.is_returning_guest || (g.total_stays !== undefined && g.total_stays > 1)
+          (g) => g.is_returning_guest ?? (g.total_stays !== undefined && g.total_stays >= 1)
         )
       : allGuests;
 

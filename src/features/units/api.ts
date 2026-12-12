@@ -15,12 +15,80 @@ import type {
 } from './types';
 import type { UserResource, PaginatedUsersResponse } from '../users/types';
 
+function deriveOwnerCode(partner: { name: string } | null | undefined): string {
+  if (!partner?.name) return 'KM';
+  const initials = partner.name
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 6);
+  if (initials.length >= 2) return initials;
+  const fallback = partner.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2);
+  return fallback.length >= 2 ? fallback : 'PR';
+}
+
+function generateUnitNumber(name: string, existingNumbers: string[]): string {
+  const numMatch = name.match(/\d+[A-Z0-9-]*/i);
+  let base = numMatch
+    ? numMatch[0].toUpperCase().slice(0, 16)
+    : name
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 6) || '101';
+
+  base = base.replace(/[^A-Z0-9-]/g, '').slice(0, 16) || '101';
+  const taken = new Set(existingNumbers.map((n) => n.toUpperCase()));
+  if (!taken.has(base)) return base;
+
+  let suffix = 2;
+  while (true) {
+    const candidate = `${base.slice(0, 20 - String(suffix).length - 1)}-${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+    suffix += 1;
+  }
+}
+
+function generatePropertyCode(name: string, existingCodes: string[]): string {
+  const words = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let base = words.length >= 2 ? words.map((w) => w[0]).join('').slice(0, 4) : '';
+  if (base.length < 3) base = words.join('').slice(0, 4).padEnd(3, 'X');
+  base = base.slice(0, 6);
+
+  const taken = new Set(existingCodes.map((c) => c.toUpperCase()));
+  if (!taken.has(base)) return base;
+
+  let suffix = 2;
+  while (true) {
+    const s = String(suffix);
+    const candidate = `${base.slice(0, 6 - s.length)}${s}`;
+    if (!taken.has(candidate)) return candidate;
+    suffix += 1;
+  }
+}
+
 // Initial realistic mock dataset for properties
 let mockProperties: Property[] = [
   {
     id: 1,
+    code: 'AZSF',
     beds24_id: 'KM-AZN-SF',
     name: 'Azure North San Fernando',
+    base_rate: 3500,
     currency: 'PHP',
     timezone: 'Asia/Manila',
     address: 'Jose Abad Santos Ave, San Fernando',
@@ -39,8 +107,10 @@ let mockProperties: Property[] = [
   },
   {
     id: 2,
+    code: 'AZNP',
     beds24_id: 'KM-AZN-PAM',
     name: 'Azure North Pampanga',
+    base_rate: 4200,
     currency: 'PHP',
     timezone: 'Asia/Manila',
     address: 'Tower Bali, Azure North Residences',
@@ -59,8 +129,10 @@ let mockProperties: Property[] = [
   },
   {
     id: 3,
+    code: 'MAGF',
     beds24_id: 'KM-MAG-FARM',
     name: 'Magalang Pool & Farm',
+    base_rate: 8500,
     currency: 'PHP',
     timezone: 'Asia/Manila',
     address: 'Brgy. San Vicente',
@@ -86,6 +158,12 @@ let mockUnits: Unit[] = [
     property_id: 1,
     parent_id: null,
     name: 'Bali Tower Suite 1204 (Master)',
+    unit_number: '1204',
+    code: 'AZSF-1204',
+    owner_code: 'DL',
+    display_code: 'DL-AZSF-1204',
+    base_rate: 4800,
+    effective_rate: 4800,
     beds24_room_id: 'BD-AZN-1204',
     qty: 1,
     capacity: 4,
@@ -93,6 +171,7 @@ let mockUnits: Unit[] = [
     max_children: 2,
     is_active: true,
     partner_id: 3,
+    partner_share_percent: 70,
     partner: { id: 3, name: 'David Lim', email: 'david.lim@pampanga-partners.ph' },
     property: mockProperties[0],
     created_at: '2026-06-12T09:00:00Z',
@@ -103,6 +182,12 @@ let mockUnits: Unit[] = [
     property_id: 1,
     parent_id: 101,
     name: 'Room 1204-A (Deluxe Queen)',
+    unit_number: '1204-A',
+    code: 'AZSF-1204-A',
+    owner_code: 'DL',
+    display_code: 'DL-AZSF-1204-A',
+    base_rate: null,
+    effective_rate: 3500,
     beds24_room_id: 'BD-AZN-1204A',
     qty: 1,
     capacity: 2,
@@ -110,6 +195,7 @@ let mockUnits: Unit[] = [
     max_children: 1,
     is_active: true,
     partner_id: 3,
+    partner_share_percent: 70,
     partner: { id: 3, name: 'David Lim', email: 'david.lim@pampanga-partners.ph' },
     property: mockProperties[0],
     created_at: '2026-06-15T10:30:00Z',
@@ -120,6 +206,12 @@ let mockUnits: Unit[] = [
     property_id: 1,
     parent_id: null,
     name: 'Monaco Tower Executive Penthouse',
+    unit_number: 'PENT',
+    code: 'AZSF-PENT',
+    owner_code: 'RT',
+    display_code: 'RT-AZSF-PENT',
+    base_rate: 6200,
+    effective_rate: 6200,
     beds24_room_id: 'BD-AZN-PENT',
     qty: 1,
     capacity: 6,
@@ -127,6 +219,7 @@ let mockUnits: Unit[] = [
     max_children: 3,
     is_active: true,
     partner_id: 5,
+    partner_share_percent: 75,
     partner: { id: 5, name: 'Roberto Tan', email: 'roberto.tan@azure-invest.ph' },
     property: mockProperties[0],
     created_at: '2026-07-02T14:00:00Z',
@@ -137,6 +230,12 @@ let mockUnits: Unit[] = [
     property_id: 2,
     parent_id: null,
     name: 'Barbados Studio 805',
+    unit_number: '805',
+    code: 'AZNP-805',
+    owner_code: 'DL',
+    display_code: 'DL-AZNP-805',
+    base_rate: null,
+    effective_rate: 4200,
     beds24_room_id: 'BD-PAM-805',
     qty: 1,
     capacity: 3,
@@ -144,6 +243,7 @@ let mockUnits: Unit[] = [
     max_children: 1,
     is_active: true,
     partner_id: 3,
+    partner_share_percent: 70,
     partner: { id: 3, name: 'David Lim', email: 'david.lim@pampanga-partners.ph' },
     property: mockProperties[1],
     created_at: '2026-07-05T08:45:00Z',
@@ -154,13 +254,20 @@ let mockUnits: Unit[] = [
     property_id: 2,
     parent_id: null,
     name: 'Kauai Garden Suite 312',
-    beds24_room_id: null, // intentionally unlinked to Beds24 to demonstrate warning badge
+    unit_number: '312',
+    code: 'AZNP-312',
+    owner_code: 'KM',
+    display_code: 'KM-AZNP-312',
+    base_rate: 4500,
+    effective_rate: 4500,
+    beds24_room_id: null,
     qty: 1,
     capacity: 4,
     max_adults: 3,
     max_children: 2,
     is_active: true,
     partner_id: null,
+    partner_share_percent: 70,
     partner: null,
     property: mockProperties[1],
     created_at: '2026-07-10T11:20:00Z',
@@ -171,6 +278,12 @@ let mockUnits: Unit[] = [
     property_id: 3,
     parent_id: null,
     name: 'Villa Arayat Poolside Pavilion',
+    unit_number: 'V1',
+    code: 'MAGF-V1',
+    owner_code: 'RT',
+    display_code: 'RT-MAGF-V1',
+    base_rate: 12000,
+    effective_rate: 12000,
     beds24_room_id: 'BD-MAG-V1',
     qty: 1,
     capacity: 12,
@@ -178,6 +291,7 @@ let mockUnits: Unit[] = [
     max_children: 5,
     is_active: true,
     partner_id: 5,
+    partner_share_percent: 65,
     partner: { id: 5, name: 'Roberto Tan', email: 'roberto.tan@azure-invest.ph' },
     property: mockProperties[2],
     created_at: '2026-08-05T09:15:00Z',
@@ -188,6 +302,12 @@ let mockUnits: Unit[] = [
     property_id: 3,
     parent_id: null,
     name: 'Farm Cottage Glamping Pod',
+    unit_number: 'POD1',
+    code: 'MAGF-POD1',
+    owner_code: 'KM',
+    display_code: 'KM-MAGF-POD1',
+    base_rate: null,
+    effective_rate: 8500,
     beds24_room_id: 'BD-MAG-GLAMP',
     qty: 2,
     capacity: 4,
@@ -195,6 +315,7 @@ let mockUnits: Unit[] = [
     max_children: 2,
     is_active: true,
     partner_id: null,
+    partner_share_percent: 70,
     partner: null,
     property: mockProperties[2],
     created_at: '2026-08-10T13:00:00Z',
@@ -202,7 +323,6 @@ let mockUnits: Unit[] = [
   },
 ];
 
-// Helper to update properties units_count
 function recalculatePropertyUnitsCount() {
   mockProperties = mockProperties.map((p) => ({
     ...p,
@@ -215,7 +335,7 @@ function recalculatePropertyUnitsCount() {
 export async function listProperties(params: ListPropertiesParams = {}): Promise<PropertyList> {
   const page = params.page || 1;
   const perPage = params.per_page || 25;
-  const search = params.search?.trim() || '';
+  const search = params.search;
 
   try {
     const res = await api.get<PropertyList>('/properties', {
@@ -242,8 +362,7 @@ export async function listProperties(params: ListPropertiesParams = {}): Promise
       filtered = filtered.filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
-          (p.city && p.city.toLowerCase().includes(q)) ||
-          (p.address && p.address.toLowerCase().includes(q))
+          p.code.toLowerCase().includes(q)
       );
     }
 
@@ -286,7 +405,14 @@ export async function getProperty(id: number): Promise<PropertyItem> {
     if (!property) {
       throw new Error(`Property ${id} not found`, { cause: err });
     }
-    const units = mockUnits.filter((u) => u.property_id === id);
+    // Match spec note: PropertyResource.units comes without property relation and effective_rate = null if no base_rate
+    const units = mockUnits
+      .filter((u) => u.property_id === id)
+      .map((u) => ({
+        ...u,
+        property: undefined,
+        effective_rate: u.base_rate ?? null,
+      }));
     return { data: { ...property, units } };
   }
 }
@@ -300,9 +426,13 @@ export async function createProperty(payload: CreatePropertyPayload): Promise<Pr
     if (resStatus === 422 || resStatus === 401 || resStatus === 403) throw err;
 
     console.warn('API unavailable, performing mock property creation:', err);
+    const requestedCode = payload.code?.trim().toUpperCase();
+    const code = requestedCode || generatePropertyCode(payload.name, mockProperties.map((p) => p.code));
     const newProperty: Property = {
       id: Math.max(...mockProperties.map((p) => p.id), 0) + 1,
+      code,
       name: payload.name.trim(),
+      base_rate: payload.base_rate ?? null,
       currency: payload.currency.toUpperCase(),
       timezone: payload.timezone,
       beds24_id: payload.beds24_id || null,
@@ -332,11 +462,21 @@ export async function updateProperty(id: number, payload: UpdatePropertyPayload)
     return res.data;
   } catch (err: unknown) {
     const resStatus = (err as { response?: { status?: number } })?.response?.status;
-    if (resStatus === 422 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
+    if (resStatus === 422 || resStatus === 409 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
 
     console.warn(`API unavailable, updating mock property #${id}:`, err);
     const idx = mockProperties.findIndex((p) => p.id === id);
     if (idx === -1) throw new Error('Property not found', { cause: err });
+
+    const activeUnits = mockUnits.filter((u) => u.property_id === id && u.is_active);
+    if (payload.is_active === false && activeUnits.length > 0) {
+      const error = new Error('Property still has active units. Deactivate or reassign them first.', { cause: err });
+      (error as unknown as { response: { status: number; data: { message: string } } }).response = {
+        status: 409,
+        data: { message: 'Property still has active units. Deactivate or reassign them first.' },
+      };
+      throw error;
+    }
 
     const updated: Property = {
       ...mockProperties[idx],
@@ -359,13 +499,12 @@ export async function archiveProperty(id: number): Promise<PropertyItem> {
     const resStatus = (err as { response?: { status?: number } })?.response?.status;
     if (resStatus === 409 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
 
-    // Check if property still has active units (matches 409 rule)
     const activeUnits = mockUnits.filter((u) => u.property_id === id && u.is_active);
     if (activeUnits.length > 0) {
-      const error = new Error('Conflict: property still has active units. Archive or reassign them first.', { cause: err });
+      const error = new Error('Property still has active units. Deactivate or reassign them first.', { cause: err });
       (error as unknown as { response: { status: number; data: { message: string } } }).response = {
         status: 409,
-        data: { message: 'Conflict: property still has active units. Archive or reassign them first.' },
+        data: { message: 'Property still has active units. Deactivate or reassign them first.' },
       };
       throw error;
     }
@@ -387,7 +526,7 @@ export async function archiveProperty(id: number): Promise<PropertyItem> {
 export async function listUnits(params: ListUnitsParams = {}): Promise<UnitList> {
   const page = params.page || 1;
   const perPage = params.per_page || 25;
-  const search = params.search?.trim() || '';
+  const search = params.search;
 
   try {
     const res = await api.get<UnitList>('/units', {
@@ -423,8 +562,9 @@ export async function listUnits(params: ListUnitsParams = {}): Promise<UnitList>
       filtered = filtered.filter(
         (u) =>
           u.name.toLowerCase().includes(q) ||
-          (u.beds24_room_id && u.beds24_room_id.toLowerCase().includes(q)) ||
-          (u.property && u.property.name.toLowerCase().includes(q))
+          u.code.toLowerCase().includes(q) ||
+          u.owner_code.toLowerCase().includes(q) ||
+          u.display_code.toLowerCase().includes(q)
       );
     }
 
@@ -491,14 +631,33 @@ export async function createUnit(payload: CreateUnitPayload): Promise<UnitItem> 
     const targetProperty = mockProperties.find((p) => p.id === payload.property_id);
     if (!targetProperty) {
       const error = new Error('The selected property is invalid.', { cause: err });
-      (error as unknown as { response: { status: number; data: { errors: { property_id: string[] } } } }).response = {
+      (error as unknown as { response: { status: number; data: { message: string; errors: { property_id: string[] } } } }).response = {
         status: 422,
-        data: { errors: { property_id: ['The selected property does not exist or is archived.'] } },
+        data: {
+          message: 'The selected property does not exist or is archived.',
+          errors: { property_id: ['The selected property does not exist or is archived.'] },
+        },
       };
       throw error;
     }
 
-    // Mock partner lookup if assigned
+    const existingUnitNumbers = mockUnits
+      .filter((u) => u.property_id === payload.property_id)
+      .map((u) => u.unit_number);
+
+    const requestedUnitNum = payload.unit_number?.trim().toUpperCase();
+    if (requestedUnitNum && existingUnitNumbers.some((n) => n.toUpperCase() === requestedUnitNum)) {
+      const error = new Error('The unit number has already been taken for this property.', { cause: err });
+      (error as unknown as { response: { status: number; data: { message: string; errors: { unit_number: string[] } } } }).response = {
+        status: 422,
+        data: {
+          message: 'The unit number has already been taken for this property.',
+          errors: { unit_number: ['The unit number has already been taken for this property.'] },
+        },
+      };
+      throw error;
+    }
+
     let partnerObj: { id: number; name: string; email: string } | null = null;
     if (payload.partner_id) {
       if (payload.partner_id === 3) {
@@ -510,11 +669,37 @@ export async function createUnit(payload: CreateUnitPayload): Promise<UnitItem> 
       }
     }
 
+    const unitNumber = requestedUnitNum || generateUnitNumber(payload.name, existingUnitNumbers);
+    const code = `${targetProperty.code}-${unitNumber}`;
+    const ownerCode = payload.owner_code?.trim().toUpperCase() || deriveOwnerCode(partnerObj);
+    const displayCode = `${ownerCode}-${code}`;
+    const baseRate = payload.base_rate ?? null;
+    const effectiveRate = baseRate ?? targetProperty.base_rate ?? null;
+
+    const sharePercent = payload.partner_share_percent ?? 70;
+    if (Number.isNaN(sharePercent) || sharePercent < 0 || sharePercent > 100) {
+      const error = new Error('Partner share percent must be between 0 and 100.', { cause: err });
+      (error as unknown as { response: { status: number; data: { message: string; errors: { partner_share_percent: string[] } } } }).response = {
+        status: 422,
+        data: {
+          message: 'Partner share percent must be between 0 and 100.',
+          errors: { partner_share_percent: ['Partner share percent must be between 0 and 100.'] },
+        },
+      };
+      throw error;
+    }
+
     const newUnit: Unit = {
       id: Math.max(...mockUnits.map((u) => u.id), 0) + 1,
       property_id: payload.property_id,
       parent_id: payload.parent_id || null,
       name: payload.name.trim(),
+      unit_number: unitNumber,
+      code,
+      owner_code: ownerCode,
+      display_code: displayCode,
+      base_rate: baseRate,
+      effective_rate: effectiveRate,
       beds24_room_id: payload.beds24_room_id || null,
       qty: payload.qty || 1,
       capacity: payload.capacity || 2,
@@ -522,6 +707,7 @@ export async function createUnit(payload: CreateUnitPayload): Promise<UnitItem> 
       max_children: payload.max_children ?? null,
       is_active: payload.is_active ?? true,
       partner_id: payload.partner_id || null,
+      partner_share_percent: sharePercent,
       partner: partnerObj,
       property: targetProperty,
       created_at: new Date().toISOString(),
@@ -540,7 +726,7 @@ export async function updateUnit(id: number, payload: UpdateUnitPayload): Promis
     return res.data;
   } catch (err: unknown) {
     const resStatus = (err as { response?: { status?: number } })?.response?.status;
-    if (resStatus === 422 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
+    if (resStatus === 422 || resStatus === 409 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
 
     console.warn(`API unavailable, updating mock unit #${id}:`, err);
     const idx = mockUnits.findIndex((u) => u.id === id);
@@ -548,12 +734,14 @@ export async function updateUnit(id: number, payload: UpdateUnitPayload): Promis
 
     const existing = mockUnits[idx];
 
-    // Check re-parenting circular reference in mock
     if (payload.parent_id && payload.parent_id === id) {
       const error = new Error('A unit cannot be its own parent.', { cause: err });
-      (error as unknown as { response: { status: number; data: { errors: { parent_id: string[] } } } }).response = {
+      (error as unknown as { response: { status: number; data: { message: string; errors: { parent_id: string[] } } } }).response = {
         status: 422,
-        data: { errors: { parent_id: ['A unit cannot be its own parent.'] } },
+        data: {
+          message: 'A unit cannot be its own parent.',
+          errors: { parent_id: ['A unit cannot be its own parent.'] },
+        },
       };
       throw error;
     }
@@ -571,9 +759,47 @@ export async function updateUnit(id: number, payload: UpdateUnitPayload): Promis
       }
     }
 
+    // Behavior 4 & 5: sent owner_code wins; if partner_id changed without sending owner_code, recompute owner_code & display_code
+    let nextOwnerCode = existing.owner_code;
+    if (payload.owner_code !== undefined && payload.owner_code.trim() !== '') {
+      nextOwnerCode = payload.owner_code.trim().toUpperCase();
+    } else if (payload.partner_id !== undefined && payload.partner_id !== existing.partner_id) {
+      nextOwnerCode = deriveOwnerCode(partnerObj);
+    }
+
+    const nextDisplayCode = `${nextOwnerCode}-${existing.code}`;
+    const nextBaseRate = payload.base_rate !== undefined ? payload.base_rate : existing.base_rate;
+    const propRate = existing.property?.base_rate ?? mockProperties.find((p) => p.id === existing.property_id)?.base_rate ?? null;
+    const nextEffectiveRate = nextBaseRate ?? propRate ?? null;
+
+    if (
+      payload.partner_share_percent !== undefined &&
+      (Number.isNaN(payload.partner_share_percent) ||
+        payload.partner_share_percent < 0 ||
+        payload.partner_share_percent > 100)
+    ) {
+      const error = new Error('Partner share percent must be between 0 and 100.', { cause: err });
+      (error as unknown as { response: { status: number; data: { message: string; errors: { partner_share_percent: string[] } } } }).response = {
+        status: 422,
+        data: {
+          message: 'Partner share percent must be between 0 and 100.',
+          errors: { partner_share_percent: ['Partner share percent must be between 0 and 100.'] },
+        },
+      };
+      throw error;
+    }
+
     const updated: Unit = {
       ...existing,
       ...payload,
+      owner_code: nextOwnerCode,
+      display_code: nextDisplayCode,
+      base_rate: nextBaseRate,
+      effective_rate: nextEffectiveRate,
+      partner_share_percent:
+        payload.partner_share_percent !== undefined
+          ? payload.partner_share_percent
+          : existing.partner_share_percent ?? 70,
       partner: partnerObj,
       updated_at: new Date().toISOString(),
     };
@@ -590,7 +816,7 @@ export async function archiveUnit(id: number): Promise<UnitItem> {
     return res.data;
   } catch (err: unknown) {
     const resStatus = (err as { response?: { status?: number } })?.response?.status;
-    if (resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
+    if (resStatus === 409 || resStatus === 401 || resStatus === 403 || resStatus === 404) throw err;
 
     const idx = mockUnits.findIndex((u) => u.id === id);
     if (idx === -1) throw new Error('Unit not found', { cause: err });
@@ -620,7 +846,6 @@ export async function fetchPartnerUsers(): Promise<{ id: number; name: string; e
     console.warn('Cannot fetch partners from /users (may lack manage:users permission):', err);
   }
 
-  // Fallback to known partners
   return [
     { id: 3, name: 'David Lim', email: 'david.lim@pampanga-partners.ph' },
     { id: 5, name: 'Roberto Tan', email: 'roberto.tan@azure-invest.ph' },

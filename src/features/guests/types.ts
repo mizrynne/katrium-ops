@@ -55,6 +55,7 @@ export interface Guest {
   country: string | null;
 
   // staff only (manage:guests)
+  /** Completed stays count */
   total_stays?: number;
   is_returning_guest?: boolean;
   email?: string | null;
@@ -62,8 +63,10 @@ export interface Guest {
   mobile?: string | null;
   tag?: GuestTag;
   notes?: string | null;
+  /** Total bookings count (includes upcoming and canceled reservations) */
   bookings_count?: number;
   violations_count?: number;
+  /** Ledger income realised to date (manage:guests callers only) */
   lifetime_value?: number;
   violations?: GuestViolation[];
   created_at?: string | null;

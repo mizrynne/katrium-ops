@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   X,
   Calendar,
@@ -19,6 +20,8 @@ import {
 import type { Booking, UpdateBookingPayload, BookingRuleError } from '../types';
 import { getOtaConfig } from '../types';
 import { updateBooking, cancelBooking } from '../api';
+import { listTransactionCategories } from '@/features/financials/api';
+import { createLedgerEntry } from '@/features/financials/ledger-api';
 import { useAuthStore } from '@/stores/use-auth-store';
 
 interface BookingDetailDrawerProps {
@@ -36,11 +39,13 @@ export function BookingDetailDrawer({
   onBookingUpdated,
   onBookingCanceled,
 }: BookingDetailDrawerProps) {
+  const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [retainedAmount, setRetainedAmount] = useState<string>('0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
@@ -64,14 +69,22 @@ export function BookingDetailDrawer({
     setStatus(booking.status === 'noshow' ? 'noshow' : booking.status === 'pending' ? 'pending' : 'confirmed');
     setIsEditing(false);
     setShowCancelConfirm(false);
+    setRetainedAmount(
+      String(booking.deposit > 0 ? booking.deposit : booking.amount_paid > 0 ? booking.amount_paid : 0)
+    );
     setErrorMessage(null);
     setFieldErrors({});
   }
 
   if (!booking) return null;
 
-  const hasManageBookings = Boolean(user?.permissions.includes('manage:bookings'));
-  const hasManageGuests = Boolean(user?.permissions.includes('manage:guests'));
+  const isSuperadmin = Boolean(user?.roles.includes('Superadmin'));
+  const hasManageBookings =
+    isSuperadmin || Boolean(user?.permissions.includes('manage:bookings'));
+  const hasManageGuests =
+    isSuperadmin || Boolean(user?.permissions.includes('manage:guests'));
+  const hasManageFinancials =
+    isSuperadmin || Boolean(user?.permissions.includes('manage:financials'));
 
   const isOta = booking.ota_source !== 'direct' && booking.ota_source !== 'block';
   const isBlock = booking.ota_source === 'block';
@@ -138,11 +151,43 @@ export function BookingDetailDrawer({
       return;
     }
 
+    const parsedRetained = Number(retainedAmount);
+    if (retainedAmount.trim() !== '' && (Number.isNaN(parsedRetained) || parsedRetained < 0)) {
+      setErrorMessage('Retained amount must be ₱0.00 or higher.');
+      return;
+    }
+
     setIsCanceling(true);
     setErrorMessage(null);
 
     try {
       await cancelBooking(booking.id);
+
+      if (parsedRetained > 0 && hasManageFinancials) {
+        const categoriesRes = await listTransactionCategories({ is_active: true });
+        const forfeitedCategory = categoriesRes.data.find(
+          (c) =>
+            c.slug === 'forfeited-deposit' ||
+            c.slug === 'forfeited_deposit' ||
+            c.statement_line === 'forfeited_deposit'
+        );
+
+        if (forfeitedCategory) {
+          const todayIso = new Date().toISOString().slice(0, 10);
+          await createLedgerEntry({
+            unit_id: booking.unit_id,
+            category_id: forfeitedCategory.id,
+            unit_amount: Math.round(parsedRetained * 100) / 100,
+            quantity: 1,
+            transaction_date: todayIso,
+            booking_id: booking.id,
+            description: `Forfeited deposit retained on canceled booking #${booking.id}`,
+          });
+        }
+      }
+
+      queryClient.invalidateQueries({ queryKey: ['ledger'] });
+      queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
       onBookingCanceled?.(booking.id);
       onClose();
     } catch (err: unknown) {
@@ -368,7 +413,7 @@ export function BookingDetailDrawer({
                       </span>
                       {hasManageGuests && booking.guest.total_stays !== null && (
                         <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-                          {booking.guest.total_stays} past stay(s)
+                          {booking.guest.total_stays} completed stay(s)
                         </span>
                       )}
                     </div>
@@ -594,6 +639,64 @@ export function BookingDetailDrawer({
               )}
             </div>
 
+            {/* Cancel Confirmation + Retained / Forfeited Deposit Panel */}
+            {showCancelConfirm && (
+              <div className="px-6 py-4 border-t border-[var(--danger-border)] bg-[var(--danger-wash)]/55 space-y-3 text-xs shrink-0">
+                <div className="space-y-1">
+                  <span className="font-semibold text-[var(--danger-text)] block">
+                    Cancel Reservation #{booking.id}
+                  </span>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    Cancelling voids all system-generated booking and rule ledger rows automatically.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                    <span>Retained / Forfeited Deposit (₱)</span>
+                    <span className="text-[10.5px] text-[var(--text-muted)] font-normal">
+                      {hasManageFinancials
+                        ? 'Posts manual forfeited-deposit row if > ₱0'
+                        : 'Finance records manual row if > ₱0'}
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[var(--text-muted)] pointer-events-none">
+                      ₱
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={retainedAmount}
+                      onChange={(e) => setRetainedAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full h-9 pl-7 pr-3 text-xs bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelConfirm(false)}
+                    disabled={isCanceling}
+                    className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)] rounded-lg text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    Keep Booking
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelBooking}
+                    disabled={isCanceling}
+                    className="px-3.5 py-1.5 bg-[var(--danger)] hover:bg-[var(--danger-hover)] text-[var(--cta-fg)] rounded-lg text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  >
+                    {isCanceling ? 'Cancelling...' : 'Confirm Cancel'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Footer Actions */}
             <div className="px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 flex items-center justify-between shrink-0">
               {isEditing ? (
@@ -620,48 +723,36 @@ export function BookingDetailDrawer({
                 </div>
               ) : (
                 <div className="flex items-center justify-between w-full">
-                  {hasManageBookings && !isBlock && booking.status !== 'canceled' ? (
-                    showCancelConfirm ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-[var(--danger-text)] font-medium">Cancel booking?</span>
-                        <button
-                          type="button"
-                          onClick={handleCancelBooking}
-                          disabled={isCanceling}
-                          className="px-3 py-1.5 bg-[var(--danger)] hover:bg-[var(--danger-hover)] text-[var(--cta-fg)] rounded text-xs font-medium disabled:opacity-50 cursor-pointer"
-                        >
-                          {isCanceling ? 'Cancelling...' : 'Confirm'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowCancelConfirm(false)}
-                          className="px-2.5 py-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs cursor-pointer"
-                        >
-                          No
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isOta) {
-                            setErrorMessage(
-                              `Cancel this reservation directly on ${otaConfig.label}.`
-                            );
-                          } else {
-                            setShowCancelConfirm(true);
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                          isOta
-                            ? 'border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-subtle)] cursor-not-allowed'
-                            : 'border-[var(--danger-border)] text-[var(--danger-text)] hover:bg-[var(--danger-wash)] cursor-pointer'
-                        }`}
-                      >
-                        <Trash2 className="size-3.5" />
-                        <span>Cancel Booking</span>
-                      </button>
-                    )
+                  {hasManageBookings && !isBlock && booking.status !== 'canceled' && !showCancelConfirm ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isOta) {
+                          setErrorMessage(
+                            `Cancel this reservation directly on ${otaConfig.label}.`
+                          );
+                        } else {
+                          setRetainedAmount(
+                            String(
+                              booking.deposit > 0
+                                ? booking.deposit
+                                : booking.amount_paid > 0
+                                ? booking.amount_paid
+                                : 0
+                            )
+                          );
+                          setShowCancelConfirm(true);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                        isOta
+                          ? 'border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-subtle)] cursor-not-allowed'
+                          : 'border-[var(--danger-border)] text-[var(--danger-text)] hover:bg-[var(--danger-wash)] cursor-pointer'
+                      }`}
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>Cancel Booking</span>
+                    </button>
                   ) : (
                     <div />
                   )}

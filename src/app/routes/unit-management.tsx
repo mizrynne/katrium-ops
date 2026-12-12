@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/use-auth-store';
 import {
   fetchProperties,
@@ -26,12 +27,6 @@ import type {
 import { PropertyList } from '@/features/properties/PropertyList';
 import { UnitList } from '@/features/units/UnitList';
 import {
-  TactilePropertyBuildingIcon,
-  TactileSofaUnitIcon,
-  TactileChannelLinkIcon,
-  TactileUnlinkedAlertIcon,
-} from '@/components/icons/tactile-micro-icons';
-import {
   Building2,
   House,
   CheckCircle2,
@@ -51,8 +46,40 @@ export default function UnitManagement() {
   const canManageUnits = isSuperadmin || (currentUser?.permissions.includes('manage:units') ?? false);
   const canManageUsers = isSuperadmin || (currentUser?.permissions.includes('manage:users') ?? false);
 
-  const [viewMode, setViewMode] = useState<'units' | 'properties'>('units');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const viewMode: 'properties' | 'units' =
+    searchParams.get('tab') === 'units' ? 'units' : 'properties';
   const [unitPropertyFilter, setUnitPropertyFilter] = useState<number | null>(null);
+
+  // Raw search inputs (never strip dashes!) + debounced server queries
+  const [propertySearch, setPropertySearch] = useState('');
+  const [debouncedPropertySearch, setDebouncedPropertySearch] = useState('');
+  const [unitSearch, setUnitSearch] = useState('');
+  const [debouncedUnitSearch, setDebouncedUnitSearch] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedPropertySearch(propertySearch);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [propertySearch]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedUnitSearch(unitSearch);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [unitSearch]);
+
+  const handleSwitchTab = (mode: 'properties' | 'units') => {
+    if (mode === 'units') {
+      setSearchParams({ tab: 'units' }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   const [archiveConflict, setArchiveConflict] = useState<{
     propertyId: number;
@@ -69,9 +96,10 @@ export default function UnitManagement() {
     setNotification({ type, message });
     setTimeout(() => {
       setNotification((curr) => (curr?.message === message ? null : curr));
-    }, 4500);
+    }, 5500);
   };
 
+  // Base unfiltered lists (used for selectors, parent pickers, and default directory)
   const {
     data: propertiesData,
     isLoading: isPropertiesLoading,
@@ -82,7 +110,22 @@ export default function UnitManagement() {
     queryFn: () => fetchProperties({ per_page: 100 }),
   });
 
+  const {
+    data: searchedPropertiesData,
+    isFetching: isSearchedPropertiesFetching,
+    refetch: refetchSearchedProperties,
+  } = useQuery({
+    queryKey: ['properties', 'search', debouncedPropertySearch],
+    queryFn: () => fetchProperties({ per_page: 100, search: debouncedPropertySearch }),
+    enabled: debouncedPropertySearch.length > 0,
+    placeholderData: keepPreviousData,
+  });
+
   const propertiesList: Property[] = propertiesData?.data ?? [];
+  const displayedProperties: Property[] =
+    debouncedPropertySearch.length > 0
+      ? (searchedPropertiesData?.data ?? propertiesList)
+      : propertiesList;
 
   const {
     data: unitsData,
@@ -94,13 +137,29 @@ export default function UnitManagement() {
     queryFn: () => listUnits({ per_page: 100 }),
   });
 
+  const {
+    data: searchedUnitsData,
+    isFetching: isSearchedUnitsFetching,
+    refetch: refetchSearchedUnits,
+  } = useQuery({
+    queryKey: ['units', 'search', debouncedUnitSearch],
+    queryFn: () => listUnits({ per_page: 100, search: debouncedUnitSearch }),
+    enabled: debouncedUnitSearch.length > 0,
+    placeholderData: keepPreviousData,
+  });
+
   const unitsList: Unit[] = (unitsData?.data ?? []) as unknown as Unit[];
+  const displayedUnits: Unit[] =
+    debouncedUnitSearch.length > 0
+      ? ((searchedUnitsData?.data ?? unitsList) as unknown as Unit[])
+      : unitsList;
 
   const createPropertyMutation = useMutation({
     mutationFn: (payload: StorePropertyRequest) => createProperty(payload),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['properties'] });
-      showNotification('success', `Property "${res.data.name}" registered.`);
+      const codeSuffix = res.data.code ? ` (Code: ${res.data.code})` : '';
+      showNotification('success', `Property "${res.data.name}" registered${codeSuffix}.`);
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -112,13 +171,21 @@ export default function UnitManagement() {
     mutationFn: ({ id, payload }: { id: number; payload: UpdatePropertyRequest }) =>
       updateProperty(id, payload),
     onSuccess: (res) => {
+      queryClient.setQueriesData<{ data?: Property[] }>({ queryKey: ['properties'] }, (old) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          data: old.data.map((p) => (p.id === res.data.id ? res.data : p)),
+        };
+      });
       queryClient.invalidateQueries({ queryKey: ['properties'] });
       queryClient.invalidateQueries({ queryKey: ['units'] });
       showNotification('success', `Property "${res.data.name}" updated.`);
     },
     onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showNotification('error', msg || 'Failed to update property.');
+      const axiosErr = err as { response?: { status?: number; data?: { message?: string } } };
+      const msg = axiosErr.response?.data?.message || 'Failed to update property.';
+      showNotification(axiosErr.response?.status === 409 ? 'warning' : 'error', msg);
     },
   });
 
@@ -137,7 +204,7 @@ export default function UnitManagement() {
         const target = propertiesList.find((p) => p.id === propertyId);
         const conflictMsg =
           axiosErr.response.data?.message ||
-          `Cannot archive property "${target?.name || ''}". Reassign or deactivate active units first.`;
+          'Property still has active units. Deactivate or reassign them first.';
 
         setArchiveConflict({
           propertyId,
@@ -153,11 +220,20 @@ export default function UnitManagement() {
   });
 
   const createUnitMutation = useMutation({
-    mutationFn: (payload: StoreUnitRequest) => createUnit(payload as unknown as Parameters<typeof createUnit>[0]),
+    mutationFn: (payload: StoreUnitRequest) =>
+      createUnit(payload as unknown as Parameters<typeof createUnit>[0]),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['units'] });
       queryClient.invalidateQueries({ queryKey: ['properties'] });
-      showNotification('success', `Unit "${res.data.name}" created.`);
+      const codeDetails =
+        res.data.display_code && res.data.code
+          ? ` (${res.data.display_code} · Code: ${res.data.code})`
+          : res.data.display_code
+          ? ` (${res.data.display_code})`
+          : res.data.code
+          ? ` (${res.data.code})`
+          : '';
+      showNotification('success', `Unit "${res.data.name}" created${codeDetails}.`);
     },
     onError: (err: unknown) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -169,13 +245,21 @@ export default function UnitManagement() {
     mutationFn: ({ id, payload }: { id: number; payload: UpdateUnitRequest }) =>
       updateUnit(id, payload as unknown as Parameters<typeof updateUnit>[1]),
     onSuccess: (res) => {
+      queryClient.setQueriesData<{ data?: Unit[] }>({ queryKey: ['units'] }, (old) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          data: old.data.map((u) => (u.id === res.data.id ? (res.data as unknown as Unit) : u)),
+        };
+      });
       queryClient.invalidateQueries({ queryKey: ['units'] });
       queryClient.invalidateQueries({ queryKey: ['properties'] });
       showNotification('success', `Unit "${res.data.name}" updated.`);
     },
     onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showNotification('error', msg || 'Failed to update unit.');
+      const axiosErr = err as { response?: { status?: number; data?: { message?: string } } };
+      const msg = axiosErr.response?.data?.message || 'Failed to update unit.';
+      showNotification(axiosErr.response?.status === 409 ? 'warning' : 'error', msg);
     },
   });
 
@@ -187,26 +271,21 @@ export default function UnitManagement() {
       showNotification('success', `Unit "${res.data.name}" archived.`);
     },
     onError: (err: unknown) => {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showNotification('error', msg || 'Failed to archive unit.');
+      const axiosErr = err as { response?: { status?: number; data?: { message?: string } } };
+      const msg = axiosErr.response?.data?.message || 'Failed to archive unit.';
+      showNotification(axiosErr.response?.status === 409 ? 'warning' : 'error', msg);
     },
   });
 
   const handleNavigateToUnitsForProperty = (propertyId: number) => {
-    setUnitPropertyFilter(propertyId);
-    setViewMode('units');
+    navigate(`/units/properties/${propertyId}`);
   };
 
-  const activePropertiesCount = propertiesList.filter((p) => p.is_active).length;
-  const activeUnitsCount = unitsList.filter((u) => u.is_active).length;
-  const beds24LinkedCount = unitsList.filter((u) => u.is_active && u.beds24_room_id).length;
-  const unlinkedUnitsCount = unitsList.filter((u) => u.is_active && !u.beds24_room_id).length;
-
   return (
-    <div className="space-y-6 pb-8">
+    <div className="flex flex-col min-h-[540px] h-[calc(100dvh-6.25rem)] md:h-[calc(100vh-3rem)] lg:h-[calc(100vh-3.5rem)] gap-5 overflow-hidden">
       {notification && (
         <div
-          className={`p-3.5 rounded-xl border flex items-start justify-between gap-3 ${
+          className={`shrink-0 p-3.5 rounded-xl border flex items-start justify-between gap-3 ${
             notification.type === 'success'
               ? 'bg-[var(--sage-wash)] border-[var(--sage-border)] text-[var(--sage-text)]'
               : notification.type === 'warning'
@@ -236,129 +315,61 @@ export default function UnitManagement() {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
-          Unit & Property Management
+          {viewMode === 'properties' ? 'Property Management' : 'Unit Management'}
         </h1>
 
-        <div className="inline-flex p-1 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)] self-start sm:self-auto text-xs font-medium">
+        <div
+          role="tablist"
+          aria-label="Property and Unit Views"
+          className="inline-flex p-1 bg-[var(--bg-subtle)] rounded-xl border border-[var(--sage-border)] self-start sm:self-auto text-xs font-medium shadow-2xs"
+        >
           <button
             type="button"
-            onClick={() => setViewMode('units')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              viewMode === 'units'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            role="tab"
+            title="Property Management"
+            aria-selected={viewMode === 'properties'}
+            onClick={() => handleSwitchTab('properties')}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+              viewMode === 'properties'
+                ? 'bg-[oklch(0.895_0.032_145)] dark:bg-[oklch(0.280_0.035_145)] border-[var(--sage-border)] text-[oklch(0.285_0.048_145)] dark:text-[oklch(0.870_0.045_145)] font-semibold shadow-2xs'
+                : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--sage-text)] hover:bg-[var(--sage-wash)]/55'
             }`}
           >
-            <House className="size-3.5" />
-            <span>Units</span>
-            <span className="text-[var(--text-secondary)] tabular-nums">{unitsList.length}</span>
+            <Building2 className="size-3.5 shrink-0" />
+            <span>Properties</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setViewMode('properties')}
-            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              viewMode === 'properties'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            role="tab"
+            title="Unit Management"
+            aria-selected={viewMode === 'units'}
+            onClick={() => handleSwitchTab('units')}
+            className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+              viewMode === 'units'
+                ? 'bg-[oklch(0.895_0.032_145)] dark:bg-[oklch(0.280_0.035_145)] border-[var(--sage-border)] text-[oklch(0.285_0.048_145)] dark:text-[oklch(0.870_0.045_145)] font-semibold shadow-2xs'
+                : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--sage-text)] hover:bg-[var(--sage-wash)]/55'
             }`}
           >
-            <Building2 className="size-3.5" />
-            <span>Properties</span>
-            <span className="text-[var(--text-secondary)] tabular-nums">{propertiesList.length}</span>
+            <House className="size-3.5 shrink-0" />
+            <span>Units</span>
           </button>
         </div>
       </div>
 
-      <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
-          <h2 className="text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider">
-            Portfolio Statistics
-          </h2>
-        </div>
-
-        <div
-          className={`grid gap-px bg-[var(--border-subtle)] ${
-            !isPartner ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2'
-          }`}
-        >
-          <div className="bg-[var(--bg-surface)] px-4 sm:px-5 py-4 flex items-center gap-3.5">
-            <TactilePropertyBuildingIcon className="size-10 shrink-0" />
-            <div className="min-w-0">
-              <span className="block font-serif text-2xl font-semibold text-[var(--text-primary)] tabular-nums leading-none">
-                {activePropertiesCount}
-              </span>
-              <span className="mt-1.5 block text-xs text-[var(--text-secondary)] truncate">
-                Properties
-              </span>
-            </div>
-          </div>
-
-          <div className="bg-[var(--bg-surface)] px-4 sm:px-5 py-4 flex items-center gap-3.5">
-            <TactileSofaUnitIcon className="size-10 shrink-0" />
-            <div className="min-w-0">
-              <span className="block font-serif text-2xl font-semibold text-[var(--text-primary)] tabular-nums leading-none">
-                {activeUnitsCount}
-              </span>
-              <span className="mt-1.5 block text-xs text-[var(--text-secondary)] truncate">
-                Active Units
-              </span>
-            </div>
-          </div>
-
-          {!isPartner && (
-            <>
-              <div className="bg-[var(--bg-surface)] px-4 sm:px-5 py-4 flex items-center gap-3.5">
-                <TactileChannelLinkIcon className="size-10 shrink-0" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-serif text-2xl font-semibold text-[var(--sage-text)] tabular-nums leading-none">
-                      {beds24LinkedCount}
-                    </span>
-                    {activeUnitsCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-[var(--sage-wash)] border border-[var(--sage-border)] text-[var(--sage-text)] tabular-nums leading-none">
-                        {Math.round((beds24LinkedCount / activeUnitsCount) * 100)}%
-                      </span>
-                    )}
-                  </div>
-                  <span className="mt-1.5 block text-xs text-[var(--text-secondary)] truncate">
-                    Beds24 Linked
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-[var(--bg-surface)] px-4 sm:px-5 py-4 flex items-center gap-3.5">
-                <TactileUnlinkedAlertIcon
-                  className="size-10 shrink-0"
-                  active={unlinkedUnitsCount > 0}
-                />
-                <div className="min-w-0">
-                  <span
-                    className={`block font-serif text-2xl font-semibold tabular-nums leading-none ${
-                      unlinkedUnitsCount > 0 ? 'text-[var(--warn-text)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {unlinkedUnitsCount}
-                  </span>
-                  <span className="mt-1.5 block text-xs text-[var(--text-secondary)] truncate">
-                    Unlinked Units
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-
       {viewMode === 'units' ? (
         <UnitList
-          units={unitsList}
+          units={displayedUnits}
           properties={propertiesList}
+          allUnitsForParentPicker={unitsList}
           isLoading={isUnitsLoading}
-          isFetching={isUnitsFetching}
-          onRefresh={refetchUnits}
+          isFetching={isUnitsFetching || isSearchedUnitsFetching}
+          onRefresh={() => {
+            void refetchUnits();
+            if (debouncedUnitSearch.length > 0) void refetchSearchedUnits();
+          }}
           canManageUnits={canManageUnits}
           canManageUsers={canManageUsers}
           isPartner={isPartner}
@@ -374,13 +385,18 @@ export default function UnitManagement() {
           }}
           initialPropertyFilter={unitPropertyFilter}
           onClearPropertyFilter={() => setUnitPropertyFilter(null)}
+          searchTerm={unitSearch}
+          onSearchChange={setUnitSearch}
         />
       ) : (
         <PropertyList
-          properties={propertiesList}
+          properties={displayedProperties}
           isLoading={isPropertiesLoading}
-          isFetching={isPropertiesFetching}
-          onRefresh={refetchProperties}
+          isFetching={isPropertiesFetching || isSearchedPropertiesFetching}
+          onRefresh={() => {
+            void refetchProperties();
+            if (debouncedPropertySearch.length > 0) void refetchSearchedProperties();
+          }}
           canManageProperty={canManageProperty}
           isPartner={isPartner}
           onCreateProperty={async (data) => {
@@ -395,6 +411,8 @@ export default function UnitManagement() {
           onNavigateToUnitsForProperty={handleNavigateToUnitsForProperty}
           archiveConflict={archiveConflict}
           onClearArchiveConflict={() => setArchiveConflict(null)}
+          searchTerm={propertySearch}
+          onSearchChange={setPropertySearch}
         />
       )}
     </div>

@@ -28,6 +28,7 @@ export const DEMO_USER: User = {
         'view:calendar',
         'manage:bookings',
         'view:bookings',
+        'approve:financials',
         'manage:financials',
         'view:financials'
     ]

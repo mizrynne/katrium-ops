@@ -6,31 +6,90 @@ import type {
   PaginatedPropertiesResponse,
 } from '@/types/property.types';
 
+function generatePropertyCode(name: string, existingCodes: string[]): string {
+  const words = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let base = '';
+  if (words.length >= 2) {
+    base = words.map((w) => w[0]).join('').slice(0, 4);
+  }
+  if (base.length < 3) {
+    const joined = words.join('');
+    base = joined.slice(0, 4);
+  }
+  if (base.length < 3) {
+    base = base.padEnd(3, 'X');
+  }
+  base = base.slice(0, 6);
+
+  const taken = new Set(existingCodes.map((c) => c.toUpperCase()));
+  if (!taken.has(base)) return base;
+
+  let suffix = 2;
+  while (true) {
+    const s = String(suffix);
+    const candidate = `${base.slice(0, 6 - s.length)}${s}`;
+    if (!taken.has(candidate)) return candidate;
+    suffix += 1;
+  }
+}
+
 // In-memory fallback mock dataset for seamless preview / local testing
 let mockProperties: Property[] = [
   {
     id: 1,
-    name: 'Azure North Pampanga',
+    code: 'AZSF',
+    name: 'Azure North San Fernando',
+    base_rate: 3500,
     currency: 'PHP',
     timezone: 'Asia/Manila',
-    address: 'NLEX West Service Road, Brgy. San Jose',
+    address: 'Jose Abad Santos Ave, Brgy. San Jose',
     city: 'San Fernando',
     state: 'Pampanga',
     zip: '2000',
     country: 'PH',
-    latitude: 15.0441,
-    longitude: 120.6976,
+    latitude: 15.0487,
+    longitude: 120.6922,
     check_in_time: '14:00',
     check_out_time: '12:00',
     is_active: true,
     units_count: 3,
-    beds24_id: '109281',
+    beds24_id: 'KM-AZN-SF',
     created_at: '2026-06-10T10:00:00Z',
     updated_at: '2026-10-15T14:30:00Z',
   },
   {
     id: 2,
-    name: 'Magalang Pool & Farm Retreat',
+    code: 'AZNP',
+    name: 'Azure North Pampanga',
+    base_rate: 4200,
+    currency: 'PHP',
+    timezone: 'Asia/Manila',
+    address: 'Tower Bali, Azure North Residences',
+    city: 'San Fernando',
+    state: 'Pampanga',
+    zip: '2000',
+    country: 'PH',
+    latitude: 15.0491,
+    longitude: 120.693,
+    check_in_time: '14:00',
+    check_out_time: '12:00',
+    is_active: true,
+    units_count: 2,
+    beds24_id: 'KM-AZN-PAM',
+    created_at: '2026-07-01T08:00:00Z',
+    updated_at: '2026-10-12T09:30:00Z',
+  },
+  {
+    id: 3,
+    code: 'MAGF',
+    name: 'Magalang Pool & Farm',
+    base_rate: 8500,
     currency: 'PHP',
     timezone: 'Asia/Manila',
     address: 'Sitio Balitucan, Brgy. San Vicente',
@@ -39,38 +98,20 @@ let mockProperties: Property[] = [
     zip: '2011',
     country: 'PH',
     latitude: 15.2285,
-    longitude: 120.6582,
+    longitude: 120.6651,
     check_in_time: '15:00',
     check_out_time: '11:00',
     is_active: true,
     units_count: 2,
-    beds24_id: '109282',
-    created_at: '2026-07-01T08:00:00Z',
-    updated_at: '2026-10-20T11:20:00Z',
-  },
-  {
-    id: 3,
-    name: 'Azure North San Fernando Resort Suites',
-    currency: 'PHP',
-    timezone: 'Asia/Manila',
-    address: 'Tower Bali 12th Floor, Azure North',
-    city: 'San Fernando',
-    state: 'Pampanga',
-    zip: '2000',
-    country: 'PH',
-    latitude: 15.045,
-    longitude: 120.698,
-    check_in_time: '14:00',
-    check_out_time: '12:00',
-    is_active: true,
-    units_count: 1,
-    beds24_id: null,
-    created_at: '2026-08-15T09:30:00Z',
-    updated_at: '2026-10-25T16:00:00Z',
+    beds24_id: 'KM-MAG-FARM',
+    created_at: '2026-08-01T09:30:00Z',
+    updated_at: '2026-10-20T14:15:00Z',
   },
   {
     id: 4,
+    code: 'CLVL',
     name: 'Clark Freeport Villa Legacy (Archived)',
+    base_rate: 5000,
     currency: 'PHP',
     timezone: 'Asia/Manila',
     address: 'Mimosa Leisure Estate',
@@ -100,7 +141,7 @@ export interface FetchPropertiesParams {
 export async function fetchProperties(params: FetchPropertiesParams = {}): Promise<PaginatedPropertiesResponse> {
   const page = params.page || 1;
   const perPage = params.per_page || 15;
-  const search = params.search?.trim();
+  const search = params.search;
 
   try {
     const res = await api.get<PaginatedPropertiesResponse>('/properties', {
@@ -126,8 +167,7 @@ export async function fetchProperties(params: FetchPropertiesParams = {}): Promi
       list = list.filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
-          (p.city && p.city.toLowerCase().includes(q)) ||
-          (p.address && p.address.toLowerCase().includes(q))
+          p.code.toLowerCase().includes(q)
       );
     }
     if (params.is_active !== undefined) {
@@ -186,12 +226,32 @@ export async function createProperty(payload: StorePropertyRequest): Promise<{ d
     if (status === 422 || status === 403 || status === 401) throw err;
 
     console.warn('Properties API offline, performing mock property creation:', err);
+    const requestedCode = payload.code?.trim().toUpperCase();
+    if (requestedCode) {
+      const exists = mockProperties.some((p) => p.code.toUpperCase() === requestedCode);
+      if (exists) {
+        const valErr = new Error('The given data was invalid.');
+        (valErr as unknown as { response: { status: number; data: { message: string; errors: Record<string, string[]> } } }).response = {
+          status: 422,
+          data: {
+            message: 'The property code has already been taken.',
+            errors: { code: ['The property code has already been taken.'] },
+          },
+        };
+        throw valErr;
+      }
+    }
+
+    const code = requestedCode || generatePropertyCode(payload.name, mockProperties.map((p) => p.code));
+
     const newProperty: Property = {
       id: Math.max(...mockProperties.map((p) => p.id), 0) + 1,
+      code,
       name: payload.name.trim(),
-      currency: payload.currency || 'PHP',
+      base_rate: payload.base_rate ?? null,
+      currency: (payload.currency || 'PHP').toUpperCase(),
       timezone: payload.timezone || 'Asia/Manila',
-      country: payload.country || 'PH',
+      country: payload.country ? payload.country.toUpperCase() : 'PH',
       address: payload.address || null,
       city: payload.city || null,
       state: payload.state || null,
@@ -200,7 +260,7 @@ export async function createProperty(payload: StorePropertyRequest): Promise<{ d
       longitude: payload.longitude ?? null,
       check_in_time: payload.check_in_time || '14:00',
       check_out_time: payload.check_out_time || '12:00',
-      is_active: true,
+      is_active: payload.is_active ?? true,
       units_count: 0,
       beds24_id: payload.beds24_id || null,
       created_at: new Date().toISOString(),
@@ -220,7 +280,7 @@ export async function updateProperty(
     return res.data;
   } catch (err: unknown) {
     const status = (err as { response?: { status?: number } })?.response?.status;
-    if (status === 422 || status === 403 || status === 401 || status === 404) throw err;
+    if (status === 422 || status === 409 || status === 403 || status === 401 || status === 404) throw err;
 
     console.warn('Properties API offline, performing mock property update:', err);
     const idx = mockProperties.findIndex((p) => p.id === id);
@@ -229,9 +289,24 @@ export async function updateProperty(
       (error as unknown as { response: { status: number } }).response = { status: 404 };
       throw error;
     }
+
+    const existing = mockProperties[idx];
+    if (payload.is_active === false && (existing.units_count ?? 0) > 0) {
+      const conflictError = new Error('Property still has active units. Deactivate or reassign them first.');
+      (conflictError as unknown as { response: { status: number; data: { message: string } } }).response = {
+        status: 409,
+        data: {
+          message: 'Property still has active units. Deactivate or reassign them first.',
+        },
+      };
+      throw conflictError;
+    }
+
     const updated: Property = {
-      ...mockProperties[idx],
+      ...existing,
       ...payload,
+      currency: payload.currency ? payload.currency.toUpperCase() : existing.currency,
+      country: payload.country !== undefined ? (payload.country ? payload.country.toUpperCase() : null) : existing.country,
       updated_at: new Date().toISOString(),
     };
     mockProperties[idx] = updated;
@@ -245,21 +320,23 @@ export async function archiveProperty(id: number): Promise<{ message: string }> 
     return res.data;
   } catch (err: unknown) {
     const response = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
-    if (response?.status === 409 || response?.status === 403 || response?.status === 401) {
+    if (
+      response?.status === 409 ||
+      response?.status === 403 ||
+      response?.status === 401 ||
+      response?.status === 404
+    ) {
       throw err;
     }
 
     console.warn('Properties API offline, performing mock property archiving:', err);
     const target = mockProperties.find((p) => p.id === id);
     if (target && (target.units_count ?? 0) > 0) {
-      // Simulate backend 409 conflict when property still has active units
-      const conflictError = new Error(
-        `Cannot archive property "${target.name}". It still has ${target.units_count} active units. Please deactivate or reassign the units first.`
-      );
+      const conflictError = new Error('Property still has active units. Deactivate or reassign them first.');
       (conflictError as unknown as { response: { status: number; data: { message: string } } }).response = {
         status: 409,
         data: {
-          message: `Cannot archive property "${target.name}". It still has ${target.units_count} active units. Please deactivate or reassign the units first.`,
+          message: 'Property still has active units. Deactivate or reassign them first.',
         },
       };
       throw conflictError;

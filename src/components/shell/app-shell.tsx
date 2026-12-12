@@ -107,7 +107,7 @@ export function AppShell() {
         {/* Dynamic Route Viewport */}
         <div
           ref={mainScrollRef}
-          className="flex-1 bg-[var(--bg-canvas)] p-6 lg:p-7 overflow-y-auto"
+          className="flex-1 bg-[var(--bg-canvas)] p-6 lg:p-7 overflow-y-auto app-scroll-container"
         >
           <ShellErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<ShellContentSkeleton />}>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router';
 import {
   House,
   Search,
@@ -7,9 +8,7 @@ import {
   RefreshCw,
   Edit2,
   Archive,
-  Users,
   Building2,
-  GitBranch,
   ArrowUpDown,
 } from 'lucide-react';
 import type { Unit, StoreUnitRequest, UpdateUnitRequest } from '@/types/unit.types';
@@ -19,10 +18,14 @@ import { EditUnitDrawer } from './EditUnitDrawer';
 import { UnitDetailModal } from './components/unit-detail-modal';
 import { FilterPopover } from '@/components/ui/filter-popover';
 import { RowActionMenu } from '@/components/ui/row-action-menu';
+import { StickyHeaderTable } from '@/components/ui/sticky-header-table';
+import { TablePaginationFooter } from '@/components/ui/table-pagination-footer';
+import { formatNightlyRate, resolveUnitEffectiveRate } from '@/features/properties/rate-utils';
 
 interface UnitListProps {
   units: Unit[];
   properties: Property[];
+  allUnitsForParentPicker?: Unit[];
   isLoading: boolean;
   isFetching: boolean;
   onRefresh: () => void;
@@ -35,13 +38,24 @@ interface UnitListProps {
   onArchiveUnit: (id: number) => Promise<void>;
   initialPropertyFilter?: number | null;
   onClearPropertyFilter?: () => void;
+  searchTerm?: string;
+  onSearchChange?: (value: string) => void;
 }
 
-type SortField = 'name' | 'property' | 'capacity' | 'qty' | 'is_active';
+type SortField = 'code' | 'name' | 'property' | 'owner' | 'rate' | 'capacity' | 'is_active';
+
+interface HierarchicalUnitRow {
+  unit: Unit;
+  depth: number;
+  propertyName: string;
+  propertyCurrency: string;
+  propertyBaseRate?: number | null;
+}
 
 export const UnitList: React.FC<UnitListProps> = ({
   units,
   properties,
+  allUnitsForParentPicker,
   isLoading,
   isFetching,
   onRefresh,
@@ -54,22 +68,41 @@ export const UnitList: React.FC<UnitListProps> = ({
   onArchiveUnit,
   initialPropertyFilter = null,
   onClearPropertyFilter,
+  searchTerm: controlledSearch,
+  onSearchChange,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  const navigate = useNavigate();
+  const [localSearchTerm, setLocalSearchTerm] = useState('');
+  const searchTerm = controlledSearch !== undefined ? controlledSearch : localSearchTerm;
+  const setSearchTerm = (val: string) => {
+    if (onSearchChange) onSearchChange(val);
+    else setLocalSearchTerm(val);
+  };
+
   const [propertyFilter, setPropertyFilter] = useState<number | null>(initialPropertyFilter);
   const [partnerFilter, setPartnerFilter] = useState<number | null | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
-  const [sortField, setSortField] = useState<SortField>('name');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'ARCHIVED'>('ACTIVE');
+  const [sortField, setSortField] = useState<SortField>('property');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(15);
+  const [prevSearchTerm, setPrevSearchTerm] = useState(searchTerm);
 
-  // Modals state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  if (prevSearchTerm !== searchTerm) {
+    setPrevSearchTerm(searchTerm);
+    setPage(1);
+  }
+
+  const [createModalState, setCreateModalState] = useState<{
+    open: boolean;
+    propertyId?: number;
+    parentId?: number | null;
+  }>({ open: false });
   const [viewingUnit, setViewingUnit] = useState<Unit | null>(null);
   const [editingUnit, setEditingUnit] = useState<Unit | null>(null);
   const [archivingUnit, setArchivingUnit] = useState<Unit | null>(null);
   const [isArchiveSubmitting, setIsArchiveSubmitting] = useState(false);
 
-  // Distinct list of partners for filter dropdown
   const partnerOptions = useMemo(() => {
     const map = new Map<number, { id: number; name: string }>();
     units.forEach((u) => {
@@ -80,6 +113,10 @@ export const UnitList: React.FC<UnitListProps> = ({
     return Array.from(map.values());
   }, [units]);
 
+  const propertiesById = useMemo(() => {
+    return new Map<number, Property>(properties.map((p) => [p.id, p]));
+  }, [properties]);
+
   const handleToggleSort = (field: SortField) => {
     if (sortField === field) {
       setSortAsc(!sortAsc);
@@ -87,11 +124,12 @@ export const UnitList: React.FC<UnitListProps> = ({
       setSortField(field);
       setSortAsc(true);
     }
+    setPage(1);
   };
 
-  // Filtering and Sorting
-  const processedUnits = useMemo(() => {
-    const list = units.filter((unit) => {
+  // Build flat list with parent -> child nesting directly beneath parent row (no grouping header rows)
+  const hierarchicalRows = useMemo<HierarchicalUnitRow[]>(() => {
+    const filtered = units.filter((unit) => {
       if (isPartner && currentUserId && unit.partner_id !== currentUserId) {
         return false;
       }
@@ -108,40 +146,139 @@ export const UnitList: React.FC<UnitListProps> = ({
 
       if (searchTerm) {
         const q = searchTerm.toLowerCase();
+        const propMeta = propertiesById.get(unit.property_id);
+        const propName = propMeta?.name ?? unit.property?.name ?? '';
+        const propCode = propMeta?.code ?? unit.property?.code ?? '';
         const matchName = unit.name.toLowerCase().includes(q);
-        const matchProperty = unit.property?.name?.toLowerCase().includes(q) ?? false;
+        const matchCode = unit.code ? unit.code.toLowerCase().includes(q) : false;
+        const matchOwnerCode = unit.owner_code ? unit.owner_code.toLowerCase().includes(q) : false;
+        const matchDisplayCode = unit.display_code ? unit.display_code.toLowerCase().includes(q) : false;
+        const matchProperty = propName.toLowerCase().includes(q) || propCode.toLowerCase().includes(q);
         const matchPartner = unit.partner?.name?.toLowerCase().includes(q) ?? false;
-        const matchBeds24 = !isPartner && unit.beds24_room_id ? String(unit.beds24_room_id).includes(q) : false;
-        if (!matchName && !matchProperty && !matchPartner && !matchBeds24) return false;
+        if (!matchName && !matchCode && !matchOwnerCode && !matchDisplayCode && !matchProperty && !matchPartner) {
+          return false;
+        }
       }
 
       return true;
     });
 
-    list.sort((a, b) => {
+    const getPropMeta = (unit: Unit) => {
+      const propMeta = propertiesById.get(unit.property_id);
+      const embeddedProp = unit.property;
+      return {
+        propertyName: propMeta?.name || embeddedProp?.name || `Property #${unit.property_id}`,
+        propertyCurrency:
+          propMeta?.currency ||
+          (embeddedProp && 'currency' in embeddedProp ? embeddedProp.currency : undefined) ||
+          'PHP',
+        propertyBaseRate:
+          propMeta?.base_rate ??
+          (embeddedProp && 'base_rate' in embeddedProp ? embeddedProp.base_rate : undefined) ??
+          null,
+      };
+    };
+
+    const compareUnits = (a: Unit, b: Unit) => {
+      if (sortField !== 'is_active' && a.is_active !== b.is_active) {
+        return a.is_active ? -1 : 1;
+      }
+
       let comparison = 0;
-      if (sortField === 'name') {
+      if (sortField === 'code') {
+        const codeA = a.display_code || a.code || '';
+        const codeB = b.display_code || b.code || '';
+        comparison = codeA.localeCompare(codeB);
+      } else if (sortField === 'name') {
         comparison = a.name.localeCompare(b.name);
       } else if (sortField === 'property') {
-        comparison = (a.property?.name || '').localeCompare(b.property?.name || '');
+        const propA = getPropMeta(a).propertyName;
+        const propB = getPropMeta(b).propertyName;
+        comparison = propA.localeCompare(propB);
+        if (comparison === 0) {
+          comparison = a.name.localeCompare(b.name);
+        }
+      } else if (sortField === 'owner') {
+        const ownerA = a.partner?.name || 'KM';
+        const ownerB = b.partner?.name || 'KM';
+        comparison = ownerA.localeCompare(ownerB);
+        if (comparison === 0) {
+          comparison = a.name.localeCompare(b.name);
+        }
+      } else if (sortField === 'rate') {
+        const aRate = resolveUnitEffectiveRate(a, propertiesById.get(a.property_id)) ?? -1;
+        const bRate = resolveUnitEffectiveRate(b, propertiesById.get(b.property_id)) ?? -1;
+        comparison = aRate - bRate;
       } else if (sortField === 'capacity') {
         comparison = a.capacity - b.capacity;
-      } else if (sortField === 'qty') {
-        comparison = a.qty - b.qty;
       } else if (sortField === 'is_active') {
-        comparison = (a.is_active ? 1 : 0) - (b.is_active ? 1 : 0);
+        comparison = (b.is_active ? 1 : 0) - (a.is_active ? 1 : 0);
       }
       return sortAsc ? comparison : -comparison;
-    });
+    };
 
-    return list;
-  }, [units, isPartner, currentUserId, propertyFilter, partnerFilter, statusFilter, searchTerm, sortField, sortAsc]);
+    const byId = new Map<number, Unit>(filtered.map((u) => [u.id, u]));
+    const childrenMap = new Map<number, Unit[]>();
+
+    for (const u of filtered) {
+      if (u.parent_id && byId.has(u.parent_id)) {
+        const children = childrenMap.get(u.parent_id) ?? [];
+        children.push(u);
+        childrenMap.set(u.parent_id, children);
+      }
+    }
+
+    for (const [, children] of childrenMap) {
+      children.sort(compareUnits);
+    }
+
+    const roots = filtered
+      .filter((u) => !u.parent_id || !byId.has(u.parent_id))
+      .sort(compareUnits);
+
+    const rows: HierarchicalUnitRow[] = [];
+    const visited = new Set<number>();
+
+    const visit = (u: Unit, depth: number) => {
+      if (visited.has(u.id)) return;
+      visited.add(u.id);
+      const meta = getPropMeta(u);
+      rows.push({
+        unit: u,
+        depth,
+        ...meta,
+      });
+      const children = childrenMap.get(u.id) ?? [];
+      for (const child of children) {
+        visit(child, depth + 1);
+      }
+    };
+
+    for (const root of roots) {
+      visit(root, 0);
+    }
+
+    return rows;
+  }, [
+    units,
+    propertiesById,
+    isPartner,
+    currentUserId,
+    propertyFilter,
+    partnerFilter,
+    statusFilter,
+    searchTerm,
+    sortField,
+    sortAsc,
+  ]);
 
   const handleArchiveConfirm = async () => {
     if (!archivingUnit) return;
     setIsArchiveSubmitting(true);
     try {
       await onArchiveUnit(archivingUnit.id);
+      setArchivingUnit(null);
+    } catch {
       setArchivingUnit(null);
     } finally {
       setIsArchiveSubmitting(false);
@@ -152,24 +289,52 @@ export const UnitList: React.FC<UnitListProps> = ({
   const activeFilterCount =
     (propertyFilter ? 1 : 0) +
     (partnerFilter !== 'ALL' ? 1 : 0) +
-    (statusFilter !== 'ALL' ? 1 : 0);
+    (statusFilter !== 'ACTIVE' ? 1 : 0);
 
   const handleResetFilters = () => {
     setPropertyFilter(null);
     onClearPropertyFilter?.();
     setPartnerFilter('ALL');
-    setStatusFilter('ALL');
+    setStatusFilter('ACTIVE');
+    setPage(1);
   };
 
+  const total = hierarchicalRows.length;
+  const lastPage = Math.max(1, Math.ceil(total / perPage));
+  const currentPage = Math.min(page, lastPage);
+  const startIdx = (currentPage - 1) * perPage;
+  const paginatedRows = hierarchicalRows.slice(startIdx, startIdx + perPage);
+  const fromCount = total === 0 ? 0 : startIdx + 1;
+  const toCount = total === 0 ? 0 : Math.min(startIdx + perPage, total);
+
+  // Columns: Code, Unit, Property, (Unit Owner, Nightly Rate if !isPartner), Capacity, Status, (Actions)
+  const colCount = 5 + (!isPartner ? 2 : 0) + (canManageUnits ? 1 : 0);
+  const parentPickerUnits = allUnitsForParentPicker ?? units;
+
+  const tableColgroup = (
+    <colgroup>
+      <col style={{ width: '120px' }} />
+      <col />
+      <col style={{ width: '185px' }} />
+      {!isPartner && <col style={{ width: '122px' }} />}
+      {!isPartner && <col style={{ width: '116px' }} />}
+      <col style={{ width: '96px' }} />
+      <col style={{ width: '88px' }} />
+      {canManageUnits && <col style={{ width: '48px' }} />}
+    </colgroup>
+  );
+
   return (
-    <div className="space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 gap-4">
       {propertyFilter && (
-        <div className="px-4 py-2.5 bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] rounded-xl flex items-center justify-between text-xs text-[var(--brand-nav-text)]">
+        <div className="shrink-0 px-4 py-2.5 bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] rounded-xl flex items-center justify-between text-xs text-[var(--brand-nav-text)]">
           <div className="flex items-center gap-2">
             <Building2 className="size-4 text-[var(--brand)]" />
             <span>
               Property:{' '}
-              <strong className="font-semibold">{selectedPropertyName || `Property #${propertyFilter}`}</strong>
+              <strong className="font-semibold">
+                {selectedPropertyName || `Property #${propertyFilter}`}
+              </strong>
             </span>
           </div>
           <button
@@ -187,14 +352,14 @@ export const UnitList: React.FC<UnitListProps> = ({
       )}
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+      <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-[var(--text-muted)] pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value.slice(0, 100))}
-            placeholder="Search units by name, property, or partner..."
+            placeholder="Search units by name or code (e.g. KM-AZNP-201)..."
             maxLength={100}
             className="w-full h-10 pl-10 pr-9 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] transition-colors placeholder:text-[var(--text-muted)]"
           />
@@ -210,10 +375,7 @@ export const UnitList: React.FC<UnitListProps> = ({
         </div>
 
         <div className="flex items-center gap-2 self-end md:self-auto">
-          <FilterPopover
-            activeCount={activeFilterCount}
-            onReset={handleResetFilters}
-          >
+          <FilterPopover activeCount={activeFilterCount} onReset={handleResetFilters}>
             <div>
               <label className="block text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
                 Property
@@ -223,6 +385,7 @@ export const UnitList: React.FC<UnitListProps> = ({
                 onChange={(e) => {
                   const val = e.target.value ? Number(e.target.value) : null;
                   setPropertyFilter(val);
+                  setPage(1);
                   if (!val) onClearPropertyFilter?.();
                 }}
                 className="w-full h-9 px-2.5 text-xs bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] cursor-pointer"
@@ -230,7 +393,7 @@ export const UnitList: React.FC<UnitListProps> = ({
                 <option value="">All Properties</option>
                 {properties.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.code ? `[${p.code}] ` : ''}{p.name}
                   </option>
                 ))}
               </select>
@@ -239,20 +402,27 @@ export const UnitList: React.FC<UnitListProps> = ({
             {!isPartner && (
               <div>
                 <label className="block text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">
-                  Business Partner
+                  Unit Owner
                 </label>
                 <select
-                  value={partnerFilter === null ? 'house' : partnerFilter === 'ALL' ? 'ALL' : String(partnerFilter)}
+                  value={
+                    partnerFilter === null
+                      ? 'house'
+                      : partnerFilter === 'ALL'
+                      ? 'ALL'
+                      : String(partnerFilter)
+                  }
                   onChange={(e) => {
                     const val = e.target.value;
                     if (val === 'ALL') setPartnerFilter('ALL');
                     else if (val === 'house') setPartnerFilter(null);
                     else setPartnerFilter(Number(val));
+                    setPage(1);
                   }}
                   className="w-full h-9 px-2.5 text-xs bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] cursor-pointer"
                 >
-                  <option value="ALL">All Partners</option>
-                  <option value="house">House / Unassigned</option>
+                  <option value="ALL">All Owners</option>
+                  <option value="house">KM</option>
                   {partnerOptions.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -267,11 +437,14 @@ export const UnitList: React.FC<UnitListProps> = ({
                 Status
               </span>
               <div className="grid grid-cols-3 gap-1.5">
-                {(['ALL', 'ACTIVE', 'ARCHIVED'] as const).map((status) => (
+                {(['ACTIVE', 'ALL', 'ARCHIVED'] as const).map((status) => (
                   <button
                     key={status}
                     type="button"
-                    onClick={() => setStatusFilter(status)}
+                    onClick={() => {
+                      setStatusFilter(status);
+                      setPage(1);
+                    }}
                     className={`px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                       statusFilter === status
                         ? 'bg-[var(--brand-nav-bg)] border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-semibold'
@@ -292,270 +465,326 @@ export const UnitList: React.FC<UnitListProps> = ({
             className="h-10 px-3 border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
             title="Refresh units"
           >
-            <RefreshCw className={`size-3.5 ${isFetching ? 'animate-spin text-[var(--sage-text)]' : 'text-[var(--text-secondary)]'}`} />
+            <RefreshCw
+              className={`size-3.5 ${
+                isFetching ? 'animate-spin text-[var(--sage-text)]' : 'text-[var(--text-secondary)]'
+              }`}
+            />
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
           {canManageUnits && (
             <button
               type="button"
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={() =>
+                setCreateModalState({
+                  open: true,
+                  propertyId: propertyFilter ?? undefined,
+                  parentId: null,
+                })
+              }
               className="h-10 px-4 bg-[var(--cta)] hover:bg-[var(--cta-hover)] text-[var(--cta-fg)] text-xs sm:text-sm font-medium rounded-lg flex items-center gap-2 transition-colors shadow-xs cursor-pointer shrink-0"
             >
               <Plus className="size-4" />
-              <span>Create Unit</span>
+              <span>Add Unit</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Directory Table */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider">
-                <th className="py-3 px-4 sm:px-6">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('name')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Unit Name</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('property')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Property</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                {!isPartner && <th className="py-3 px-4">Business Partner</th>}
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('capacity')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Capacity</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('qty')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Qty</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                {!isPartner && <th className="py-3 px-4">Beds24</th>}
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('is_active')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Status</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                {canManageUnits && <th className="py-3 px-4 sm:px-6 w-12" />}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)] text-xs text-[var(--text-primary)]">
-              {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className="py-4 px-4 sm:px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="size-8 rounded-lg bg-[var(--bg-subtle)]" />
-                        <div className="w-36 h-3.5 bg-[var(--bg-subtle)] rounded" />
-                      </div>
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="w-24 h-4 bg-[var(--bg-subtle)] rounded" />
-                    </td>
-                    {!isPartner && (
-                      <td className="py-4 px-4">
-                        <div className="w-24 h-4 bg-[var(--bg-subtle)] rounded" />
-                      </td>
-                    )}
-                    <td className="py-4 px-4">
-                      <div className="w-20 h-4 bg-[var(--bg-subtle)] rounded" />
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="w-8 h-4 bg-[var(--bg-subtle)] rounded" />
-                    </td>
-                    {!isPartner && (
-                      <td className="py-4 px-4">
-                        <div className="w-24 h-4 bg-[var(--bg-subtle)] rounded" />
-                      </td>
-                    )}
-                    <td className="py-4 px-4">
-                      <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
-                    </td>
-                    {canManageUnits && (
-                      <td className="py-4 px-4 sm:px-6 text-right">
-                        <div className="size-7 bg-[var(--bg-subtle)] rounded-lg ml-auto" />
-                      </td>
-                    )}
-                  </tr>
-                ))
-              ) : processedUnits.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={canManageUnits ? (!isPartner ? 8 : 6) : (!isPartner ? 7 : 5)}
-                    className="py-12 px-6 text-center"
-                  >
-                    <div className="size-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto mb-3">
-                      <House className="size-5" />
-                    </div>
-                    <h4 className="text-sm font-medium text-[var(--text-primary)]">No units found</h4>
+      <StickyHeaderTable
+        tableKey="units-table"
+        wrapperClassName="flex-1 min-h-[340px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden flex flex-col animate-table-enter"
+        bodyContainerClassName="min-h-[220px]"
+        tableClassName={isPartner ? 'min-w-[620px]' : 'min-w-[840px]'}
+        colgroup={tableColgroup}
+        header={
+          <tr className="text-xs font-semibold">
+            <th className="py-3 px-4 sm:px-5 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('code')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Code</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('name')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Unit</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('property')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Property</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            {!isPartner && (
+              <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSort('owner')}
+                  className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                >
+                  <span>Unit Owner</span>
+                  <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+                </button>
+              </th>
+            )}
+            {!isPartner && (
+              <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSort('rate')}
+                  className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                >
+                  <span>Nightly Rate</span>
+                  <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+                </button>
+              </th>
+            )}
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('capacity')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Capacity</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('is_active')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Status</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            {canManageUnits && <th className="py-3 px-3 sm:px-4" />}
+          </tr>
+        }
+        body={
+          isLoading ? (
+            Array.from({ length: 5 }).map((_, i) => (
+              <tr key={i} className="animate-pulse">
+                <td className="py-4 px-4 sm:px-5">
+                  <div className="w-20 h-3.5 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                <td className="py-4 px-3 sm:px-4">
+                  <div className="w-40 h-3.5 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                <td className="py-4 px-3 sm:px-4">
+                  <div className="w-32 h-4 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                {!isPartner && (
+                  <td className="py-4 px-3 sm:px-4">
+                    <div className="w-24 h-4 bg-[var(--bg-subtle)] rounded" />
                   </td>
-                </tr>
-              ) : (
-                processedUnits.map((unit) => {
-                  const isLinkedToBeds24 = unit.beds24_room_id && unit.is_active;
+                )}
+                {!isPartner && (
+                  <td className="py-4 px-3 sm:px-4">
+                    <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
+                  </td>
+                )}
+                <td className="py-4 px-3 sm:px-4">
+                  <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                <td className="py-4 px-3 sm:px-4">
+                  <div className="w-14 h-4 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                {canManageUnits && (
+                  <td className="py-4 px-3 sm:px-4 text-right">
+                    <div className="size-7 bg-[var(--bg-subtle)] rounded-lg ml-auto" />
+                  </td>
+                )}
+              </tr>
+            ))
+          ) : hierarchicalRows.length === 0 ? (
+            <tr>
+              <td colSpan={colCount} className="py-16 px-6 text-center">
+                <div className="size-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto mb-3">
+                  <House className="size-5" />
+                </div>
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">No units found</h4>
+              </td>
+            </tr>
+          ) : (
+            paginatedRows.map(({ unit, depth, propertyName, propertyCurrency, propertyBaseRate }) => {
+              const isChild = depth > 0;
+              const effectiveRate = !isPartner
+                ? resolveUnitEffectiveRate(unit, { base_rate: propertyBaseRate })
+                : null;
 
-                  return (
-                    <tr
-                      key={unit.id}
-                      onClick={() => setViewingUnit(unit)}
-                      className={`cursor-pointer hover:bg-[var(--bg-hover)]/60 transition-colors ${
-                        !unit.is_active ? 'bg-[var(--bg-subtle)]/40 text-[var(--text-muted)]' : ''
-                      }`}
+              return (
+                <tr
+                  key={unit.id}
+                  onClick={() => setViewingUnit(unit)}
+                  className={`cursor-pointer hover:bg-[var(--bg-hover)]/60 transition-colors ${
+                    !unit.is_active
+                      ? 'bg-[var(--bg-subtle)]/40 text-[var(--text-muted)]'
+                      : isChild
+                      ? 'bg-[var(--bg-subtle)]/20'
+                      : ''
+                  }`}
+                >
+                  {/* Code Column (hidden for sub-units) */}
+                  <td className="py-3.5 px-4 sm:px-5 whitespace-nowrap">
+                    {!isChild && (
+                      <span className="font-mono text-xs font-semibold text-[var(--brand)]">
+                        {unit.display_code || unit.code || '—'}
+                      </span>
+                    )}
+                  </td>
+
+                  {/* Unit Name (indented beneath parent when child) */}
+                  <td className="py-3.5 px-3 sm:px-4">
+                    <div
+                      className="min-w-0"
+                      style={{ paddingLeft: `${depth * 24}px` }}
                     >
-                      {/* Name & Hierarchy */}
-                      <td className="py-3.5 px-4 sm:px-6">
-                        <div className="flex items-center gap-3">
-                          <div className="size-8 rounded-lg bg-[var(--brand-nav-bg)] text-[var(--brand)] flex items-center justify-center border border-[var(--brand-nav-border)] shrink-0">
-                            <House className="size-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-medium text-[var(--text-primary)] truncate">
-                              {unit.name}
-                            </div>
-                            {unit.parent && (
-                              <div className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                <GitBranch className="size-3 text-[var(--text-muted)]" />
-                                <span>Sub-room of {unit.parent.name}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
+                      <div
+                        className={`flex items-center gap-2 ${
+                          isChild ? 'border-l-2 border-[var(--sage-border)] pl-3' : ''
+                        }`}
+                      >
+                        <span className="font-medium text-[var(--text-primary)] truncate">
+                          {unit.name}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
 
-                      {/* Property */}
-                      <td className="py-3.5 px-4 whitespace-nowrap text-[var(--text-secondary)]">
-                        {unit.property?.name || `Property #${unit.property_id}`}
-                      </td>
+                  {/* Property Column */}
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/units/properties/${unit.property_id}`);
+                      }}
+                      className="font-medium text-[var(--text-primary)] text-left hover:underline cursor-pointer truncate max-w-full block"
+                    >
+                      {propertyName}
+                    </button>
+                  </td>
 
-                      {/* Business Partner (staff only) */}
-                      {!isPartner && (
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {unit.partner ? (
-                            <div>
-                              <span className="font-medium text-[var(--text-primary)] block leading-tight">
-                                {unit.partner.name}
-                              </span>
-                              <span className="text-[11px] text-[var(--text-muted)] block">
-                                {unit.partner.email}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">House</span>
-                          )}
-                        </td>
+                  {/* Unit Owner (staff only) */}
+                  {!isPartner && (
+                    <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap truncate">
+                      {unit.partner ? (
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {unit.partner.name}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--text-muted)]">KM</span>
                       )}
+                    </td>
+                  )}
 
-                      {/* Capacity */}
-                      <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
-                        <div className="flex items-center gap-1.5 text-[var(--text-primary)]">
-                          <Users className="size-3.5 text-[var(--text-muted)] shrink-0" />
-                          <span>
-                            {unit.capacity} guests{' '}
-                            <span className="text-[var(--text-muted)] font-normal">
-                              ({unit.max_adults ?? 0}A · {unit.max_children ?? 0}C)
-                            </span>
-                          </span>
-                        </div>
-                      </td>
+                  {/* Nightly Rate (staff only) */}
+                  {!isPartner && (
+                    <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap tabular-nums">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {formatNightlyRate(effectiveRate, propertyCurrency)}
+                      </span>
+                    </td>
+                  )}
 
-                      {/* Quantity */}
-                      <td className="py-3.5 px-4 whitespace-nowrap font-medium text-[var(--text-primary)] tabular-nums">
-                        {unit.qty}
-                      </td>
+                  {/* Capacity */}
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap tabular-nums text-[var(--text-primary)]">
+                    {unit.capacity} {unit.capacity === 1 ? 'guest' : 'guests'}
+                  </td>
 
-                      {/* Beds24 Integration Status (Staff only) */}
-                      {!isPartner && (
-                        <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
-                          {isLinkedToBeds24 ? (
-                            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--sage-text)]">
-                              <span className="size-1.5 rounded-full bg-[var(--sage-text)]" />
-                              Room #{unit.beds24_room_id}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-[var(--warn-text)]">Unlinked</span>
-                          )}
-                        </td>
-                      )}
+                  {/* Status */}
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                    {unit.is_active ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sage-text)]">
+                        <span className="size-1.5 rounded-full bg-[var(--sage-text)]" />
+                        Active
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                        <span className="size-1.5 rounded-full bg-[var(--border-strong)]" />
+                        Archived
+                      </span>
+                    )}
+                  </td>
 
-                      {/* Status */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {unit.is_active ? (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sage-text)]">
-                            <span className="size-1.5 rounded-full bg-[var(--sage-text)]" />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                            <span className="size-1.5 rounded-full bg-[var(--border-strong)]" />
-                            Archived
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Row Actions */}
-                      {canManageUnits && (
-                        <td className="py-3.5 px-4 sm:px-6 text-right whitespace-nowrap">
-                          <RowActionMenu
-                            label={`Actions for ${unit.name}`}
-                            items={[
-                              {
-                                label: 'Edit Unit',
-                                icon: <Edit2 className="size-3.5" />,
-                                onClick: () => setEditingUnit(unit),
-                              },
-                              ...(unit.is_active
-                                ? [
-                                    {
-                                      label: 'Archive Unit',
-                                      icon: <Archive className="size-3.5" />,
-                                      tone: 'warn' as const,
-                                      onClick: () => setArchivingUnit(unit),
-                                    },
-                                  ]
-                                : []),
-                            ]}
-                          />
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  {/* Row Actions */}
+                  {canManageUnits && (
+                    <td className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                      <RowActionMenu
+                        label={`Actions for ${unit.name}`}
+                        items={[
+                          ...(!unit.parent_id && unit.is_active
+                            ? [
+                                {
+                                  label: 'Add Sub-unit',
+                                  icon: <Plus className="size-3.5" />,
+                                  onClick: () =>
+                                    setCreateModalState({
+                                      open: true,
+                                      propertyId: unit.property_id,
+                                      parentId: unit.id,
+                                    }),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: 'Edit Unit',
+                            icon: <Edit2 className="size-3.5" />,
+                            onClick: () => setEditingUnit(unit),
+                          },
+                          ...(unit.is_active
+                            ? [
+                                {
+                                  label: 'Archive Unit',
+                                  icon: <Archive className="size-3.5" />,
+                                  tone: 'warn' as const,
+                                  onClick: () => setArchivingUnit(unit),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </td>
+                  )}
+                </tr>
+              );
+            })
+          )
+        }
+        footer={
+          <TablePaginationFooter
+            from={fromCount}
+            to={toCount}
+            total={total}
+            currentPage={currentPage}
+            lastPage={lastPage}
+            perPage={perPage}
+            onPageChange={setPage}
+            onPerPageChange={(nextPerPage) => {
+              setPerPage(nextPerPage);
+              setPage(1);
+            }}
+          />
+        }
+      />
 
       {/* Unit Detail Modal */}
       <UnitDetailModal
@@ -566,19 +795,26 @@ export const UnitList: React.FC<UnitListProps> = ({
         canManageUnits={canManageUnits}
         onEdit={(unit) => setEditingUnit(unit)}
         onArchive={(unit) => setArchivingUnit(unit)}
+        parentPropertyBaseRate={
+          viewingUnit ? propertiesById.get(viewingUnit.property_id)?.base_rate : undefined
+        }
+        parentPropertyCurrency={
+          viewingUnit ? propertiesById.get(viewingUnit.property_id)?.currency : undefined
+        }
       />
 
       {/* Create Modal */}
-      {isCreateModalOpen && (
+      {createModalState.open && (
         <CreateUnitModal
-          isOpen={isCreateModalOpen}
-          onClose={() => setIsCreateModalOpen(false)}
+          isOpen={createModalState.open}
+          onClose={() => setCreateModalState({ open: false })}
           onSubmit={onCreateUnit}
           properties={properties}
-          existingUnits={units}
+          existingUnits={parentPickerUnits}
           canManageUsers={canManageUsers}
           isPartner={isPartner}
-          initialPropertyId={propertyFilter ?? undefined}
+          initialPropertyId={createModalState.propertyId ?? propertyFilter ?? undefined}
+          initialParentId={createModalState.parentId ?? null}
         />
       )}
 
@@ -590,7 +826,7 @@ export const UnitList: React.FC<UnitListProps> = ({
           onClose={() => setEditingUnit(null)}
           unit={editingUnit}
           onSubmit={onUpdateUnit}
-          existingUnits={units}
+          existingUnits={parentPickerUnits}
           canManageUsers={canManageUsers}
           isPartner={isPartner}
         />
@@ -609,7 +845,13 @@ export const UnitList: React.FC<UnitListProps> = ({
                   Archive Unit
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                  Archive <strong className="text-[var(--text-primary)]">{archivingUnit.name}</strong>? It will no longer appear in public reservation searches.
+                  Archive{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {archivingUnit.display_code
+                      ? `${archivingUnit.display_code} · ${archivingUnit.name}`
+                      : archivingUnit.name}
+                  </strong>
+                  ? It will no longer appear in public reservation searches.
                 </p>
               </div>
             </div>

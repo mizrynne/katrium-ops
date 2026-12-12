@@ -37,7 +37,7 @@ export const UsersFilterBar: React.FC<UsersFilterBarProps> = ({
   };
 
   return (
-    <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+    <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
       <div className="relative flex-1 max-w-md">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-[var(--text-muted)] pointer-events-none" />
         <input

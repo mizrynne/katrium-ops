@@ -79,7 +79,8 @@ export const GuestDetailModal: React.FC<GuestDetailModalProps> = ({
     return new Intl.NumberFormat('en-PH', {
       style: 'currency',
       currency: 'PHP',
-      maximumFractionDigits: 0,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
     }).format(val);
   };
 
@@ -139,14 +140,18 @@ export const GuestDetailModal: React.FC<GuestDetailModalProps> = ({
                       </span>
                     </>
                   )}
-                  {isStaff && guest.is_returning_guest && guest.total_stays !== undefined && (
-                    <>
-                      <span>·</span>
-                      <span className="text-[var(--sage-text)] font-medium">
-                        Repeat ({guest.total_stays} stays)
-                      </span>
-                    </>
-                  )}
+                  {isStaff &&
+                    (guest.is_returning_guest ??
+                      (guest.total_stays !== undefined && guest.total_stays >= 1)) &&
+                    guest.total_stays !== undefined && (
+                      <>
+                        <span>·</span>
+                        <span className="text-[var(--sage-text)] font-medium">
+                          Returning ({guest.total_stays} completed stay
+                          {guest.total_stays === 1 ? '' : 's'})
+                        </span>
+                      </>
+                    )}
                 </div>
               </div>
             </div>
@@ -172,27 +177,35 @@ export const GuestDetailModal: React.FC<GuestDetailModalProps> = ({
           </div>
 
           {isStaff && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4 pt-3 border-t border-[var(--border-subtle)] text-xs">
+            <div className={`grid grid-cols-2 ${canManageGuests ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5 mt-4 pt-3 border-t border-[var(--border-subtle)] text-xs`}>
               <div className="bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
-                <span className="text-[11px] text-[var(--text-secondary)] block">Total Stays</span>
+                <span className="text-[11px] text-[var(--text-secondary)] block">Completed Stays</span>
                 <strong className="font-serif text-base font-semibold text-[var(--text-primary)] tabular-nums">
                   {guest.total_stays ?? '—'}
                 </strong>
               </div>
 
               <div className="bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
-                <span className="text-[11px] text-[var(--text-secondary)] block">Reservations</span>
+                <span className="text-[11px] text-[var(--text-secondary)] block">Total Bookings</span>
                 <strong className="font-serif text-base font-semibold text-[var(--text-primary)] tabular-nums">
-                  {guest.bookings_count ?? guest.total_stays ?? '—'}
+                  {guest.bookings_count ?? '—'}
                 </strong>
               </div>
 
-              <div className="bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
-                <span className="text-[11px] text-[var(--text-secondary)] block">Lifetime Value</span>
-                <strong className="font-serif text-base font-semibold text-[var(--text-primary)] tabular-nums">
-                  {formatPHP(guest.lifetime_value)}
-                </strong>
-              </div>
+              {canManageGuests && (
+                <div
+                  className="bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]"
+                  title="Ledger income realised to date (excludes upcoming stays until realised)"
+                >
+                  <span className="text-[11px] text-[var(--text-secondary)] block">Lifetime Value</span>
+                  <strong className="font-serif text-base font-semibold text-[var(--text-primary)] tabular-nums">
+                    {formatPHP(guest.lifetime_value)}
+                  </strong>
+                  <span className="text-[10px] text-[var(--text-muted)] block">
+                    Realised to date
+                  </span>
+                </div>
+              )}
 
               <div className="bg-[var(--bg-surface)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
                 <span className="text-[11px] text-[var(--text-secondary)] block">Violations</span>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Building2,
   Search,
@@ -9,16 +10,16 @@ import {
   Archive,
   AlertTriangle,
   ArrowRight,
-  MapPin,
-  CheckCircle2,
   ArrowUpDown,
 } from 'lucide-react';
 import type { Property, StorePropertyRequest, UpdatePropertyRequest } from '@/types/property.types';
 import { CreatePropertyModal } from './CreatePropertyModal';
 import { EditPropertyDrawer } from './EditPropertyDrawer';
-import { PropertyDetailModal } from './components/property-detail-modal';
 import { FilterPopover } from '@/components/ui/filter-popover';
 import { RowActionMenu } from '@/components/ui/row-action-menu';
+import { StickyHeaderTable } from '@/components/ui/sticky-header-table';
+import { TablePaginationFooter } from '@/components/ui/table-pagination-footer';
+import { formatNightlyRate } from './rate-utils';
 
 interface PropertyListProps {
   properties: Property[];
@@ -33,9 +34,11 @@ interface PropertyListProps {
   onNavigateToUnitsForProperty: (propertyId: number, propertyName: string) => void;
   archiveConflict: { propertyId: number; propertyName: string; message: string } | null;
   onClearArchiveConflict: () => void;
+  searchTerm?: string;
+  onSearchChange?: (value: string) => void;
 }
 
-type SortField = 'name' | 'city' | 'units_count' | 'is_active';
+type SortField = 'code' | 'name' | 'city' | 'units_count' | 'base_rate' | 'is_active';
 
 export const PropertyList: React.FC<PropertyListProps> = ({
   properties,
@@ -50,14 +53,30 @@ export const PropertyList: React.FC<PropertyListProps> = ({
   onNavigateToUnitsForProperty,
   archiveConflict,
   onClearArchiveConflict,
+  searchTerm: controlledSearch,
+  onSearchChange,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL');
+  const navigate = useNavigate();
+  const [localSearchTerm, setLocalSearchTerm] = useState('');
+  const searchTerm = controlledSearch !== undefined ? controlledSearch : localSearchTerm;
+  const setSearchTerm = (val: string) => {
+    if (onSearchChange) onSearchChange(val);
+    else setLocalSearchTerm(val);
+  };
+
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'ARCHIVED'>('ACTIVE');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(15);
+  const [prevSearchTerm, setPrevSearchTerm] = useState(searchTerm);
+
+  if (prevSearchTerm !== searchTerm) {
+    setPrevSearchTerm(searchTerm);
+    setPage(1);
+  }
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [viewingProperty, setViewingProperty] = useState<Property | null>(null);
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [archivingProperty, setArchivingProperty] = useState<Property | null>(null);
   const [isArchiveSubmitting, setIsArchiveSubmitting] = useState(false);
@@ -69,6 +88,7 @@ export const PropertyList: React.FC<PropertyListProps> = ({
       setSortField(field);
       setSortAsc(true);
     }
+    setPage(1);
   };
 
   const processedProperties = useMemo(() => {
@@ -76,9 +96,10 @@ export const PropertyList: React.FC<PropertyListProps> = ({
       if (searchTerm) {
         const q = searchTerm.toLowerCase();
         const matchName = prop.name.toLowerCase().includes(q);
+        const matchCode = prop.code ? prop.code.toLowerCase().includes(q) : false;
         const matchCity = prop.city ? prop.city.toLowerCase().includes(q) : false;
         const matchAddress = prop.address ? prop.address.toLowerCase().includes(q) : false;
-        if (!matchName && !matchCity && !matchAddress) return false;
+        if (!matchName && !matchCode && !matchCity && !matchAddress) return false;
       }
       if (statusFilter === 'ACTIVE') return prop.is_active;
       if (statusFilter === 'ARCHIVED') return !prop.is_active;
@@ -86,15 +107,23 @@ export const PropertyList: React.FC<PropertyListProps> = ({
     });
 
     list.sort((a, b) => {
+      if (sortField !== 'is_active' && a.is_active !== b.is_active) {
+        return a.is_active ? -1 : 1;
+      }
+
       let comparison = 0;
-      if (sortField === 'name') {
+      if (sortField === 'code') {
+        comparison = (a.code || '').localeCompare(b.code || '');
+      } else if (sortField === 'name') {
         comparison = a.name.localeCompare(b.name);
       } else if (sortField === 'city') {
         comparison = (a.city || '').localeCompare(b.city || '');
       } else if (sortField === 'units_count') {
         comparison = (a.units_count ?? 0) - (b.units_count ?? 0);
+      } else if (sortField === 'base_rate') {
+        comparison = (a.base_rate ?? -1) - (b.base_rate ?? -1);
       } else if (sortField === 'is_active') {
-        comparison = (a.is_active ? 1 : 0) - (b.is_active ? 1 : 0);
+        comparison = (b.is_active ? 1 : 0) - (a.is_active ? 1 : 0);
       }
       return sortAsc ? comparison : -comparison;
     });
@@ -109,16 +138,38 @@ export const PropertyList: React.FC<PropertyListProps> = ({
       await onArchiveProperty(archivingProperty.id);
       setArchivingProperty(null);
     } catch {
-      // 409 conflict handled by parent
+      setArchivingProperty(null);
     } finally {
       setIsArchiveSubmitting(false);
     }
   };
 
+  const total = processedProperties.length;
+  const lastPage = Math.max(1, Math.ceil(total / perPage));
+  const currentPage = Math.min(page, lastPage);
+  const startIdx = (currentPage - 1) * perPage;
+  const paginatedProperties = processedProperties.slice(startIdx, startIdx + perPage);
+  const fromCount = total === 0 ? 0 : startIdx + 1;
+  const toCount = total === 0 ? 0 : Math.min(startIdx + perPage, total);
+
+  const colCount = 5 + (!isPartner ? 1 : 0) + (canManageProperty ? 1 : 0);
+
+  const tableColgroup = (
+    <colgroup>
+      <col style={{ width: '108px' }} />
+      <col />
+      <col style={{ width: '195px' }} />
+      <col style={{ width: '100px' }} />
+      {!isPartner && <col style={{ width: '112px' }} />}
+      <col style={{ width: '96px' }} />
+      {canManageProperty && <col style={{ width: '48px' }} />}
+    </colgroup>
+  );
+
   return (
-    <div className="space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 gap-4">
       {archiveConflict && (
-        <div className="p-4 bg-[var(--warn-wash)] border border-[var(--warn-border)] rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[var(--warn-text)]">
+        <div className="shrink-0 p-4 bg-[var(--warn-wash)] border border-[var(--warn-border)] rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[var(--warn-text)]">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="size-4 shrink-0 mt-0.5" />
             <span>{archiveConflict.message}</span>
@@ -147,14 +198,14 @@ export const PropertyList: React.FC<PropertyListProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-[var(--text-muted)] pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value.slice(0, 100))}
-            placeholder="Search properties..."
+            placeholder="Search properties by name or code..."
             maxLength={100}
             className="w-full h-10 pl-10 pr-9 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] transition-colors placeholder:text-[var(--text-muted)] text-[var(--text-primary)]"
           />
@@ -171,19 +222,25 @@ export const PropertyList: React.FC<PropertyListProps> = ({
 
         <div className="flex items-center gap-2 self-end sm:self-auto">
           <FilterPopover
-            activeCount={statusFilter !== 'ALL' ? 1 : 0}
-            onReset={() => setStatusFilter('ALL')}
+            activeCount={statusFilter !== 'ACTIVE' ? 1 : 0}
+            onReset={() => {
+              setStatusFilter('ACTIVE');
+              setPage(1);
+            }}
           >
             <div>
               <span className="block text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-2">
                 Status
               </span>
               <div className="grid grid-cols-3 gap-1.5">
-                {(['ALL', 'ACTIVE', 'ARCHIVED'] as const).map((status) => (
+                {(['ACTIVE', 'ALL', 'ARCHIVED'] as const).map((status) => (
                   <button
                     key={status}
                     type="button"
-                    onClick={() => setStatusFilter(status)}
+                    onClick={() => {
+                      setStatusFilter(status);
+                      setPage(1);
+                    }}
                     className={`px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                       statusFilter === status
                         ? 'bg-[var(--brand-nav-bg)] border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-semibold'
@@ -221,213 +278,212 @@ export const PropertyList: React.FC<PropertyListProps> = ({
         </div>
       </div>
 
-      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-secondary)]">
-                <th className="py-3 px-4 sm:px-6">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('name')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Property</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('city')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Location</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                <th className="py-3 px-4">Currency</th>
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('units_count')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Units</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                <th className="py-3 px-4">Hours</th>
-                {!isPartner && <th className="py-3 px-4">Beds24</th>}
-                <th className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleSort('is_active')}
-                    className="flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <span>Status</span>
-                    <ArrowUpDown className="size-3 text-[var(--text-muted)]" />
-                  </button>
-                </th>
-                {canManageProperty && <th className="py-3 px-4 sm:px-6 w-12" />}
+      <StickyHeaderTable
+        tableKey="properties-table"
+        wrapperClassName="flex-1 min-h-[340px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden flex flex-col animate-table-enter"
+        bodyContainerClassName="min-h-[220px]"
+        tableClassName={isPartner ? 'min-w-[580px]' : 'min-w-[700px]'}
+        colgroup={tableColgroup}
+        header={
+          <tr className="text-xs font-semibold">
+            <th className="py-3 px-4 sm:px-5 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('code')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Code</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('name')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Property</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('city')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Location</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('units_count')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Units</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            {!isPartner && (
+              <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSort('base_rate')}
+                  className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <span>Base Rate</span>
+                  <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+                </button>
+              </th>
+            )}
+            <th className="py-3 px-3 sm:px-4 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => handleToggleSort('is_active')}
+                className="flex items-center gap-1 font-semibold text-inherit hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>Status</span>
+                <ArrowUpDown className="size-3 opacity-65 shrink-0" />
+              </button>
+            </th>
+            {canManageProperty && <th className="py-3 px-3 sm:px-4" />}
+          </tr>
+        }
+        body={
+          isLoading ? (
+            Array.from({ length: 4 }).map((_, i) => (
+              <tr key={i} className="animate-pulse">
+                <td className="py-4 px-4 sm:px-5">
+                  <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                <td className="py-4 px-3 sm:px-4">
+                  <div className="w-36 h-4 bg-[var(--bg-subtle)] rounded" />
+                </td>
+                <td className="py-4 px-3 sm:px-4"><div className="w-28 h-4 bg-[var(--bg-subtle)] rounded" /></td>
+                <td className="py-4 px-3 sm:px-4"><div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" /></td>
+                {!isPartner && (
+                  <td className="py-4 px-3 sm:px-4"><div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" /></td>
+                )}
+                <td className="py-4 px-3 sm:px-4"><div className="w-16 h-5 bg-[var(--bg-subtle)] rounded-md" /></td>
+                {canManageProperty && <td className="py-4 px-3 sm:px-4 text-right"><div className="size-7 bg-[var(--bg-subtle)] rounded-lg ml-auto" /></td>}
               </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)] text-xs text-[var(--text-primary)]">
-              {isLoading ? (
-                Array.from({ length: 4 }).map((_, i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className="py-4 px-4 sm:px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="size-8 rounded-lg bg-[var(--bg-subtle)]" />
-                        <div className="space-y-1.5">
-                          <div className="w-32 h-3.5 bg-[var(--bg-subtle)] rounded" />
-                          <div className="w-24 h-3 bg-[var(--bg-hover)] rounded" />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-4 px-4"><div className="w-20 h-4 bg-[var(--bg-subtle)] rounded" /></td>
-                    <td className="py-4 px-4"><div className="w-12 h-4 bg-[var(--bg-hover)] rounded" /></td>
-                    <td className="py-4 px-4"><div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" /></td>
-                    <td className="py-4 px-4"><div className="w-24 h-4 bg-[var(--bg-hover)] rounded" /></td>
-                    {!isPartner && <td className="py-4 px-4"><div className="w-16 h-4 bg-[var(--bg-hover)] rounded" /></td>}
-                    <td className="py-4 px-4"><div className="w-16 h-5 bg-[var(--bg-subtle)] rounded-md" /></td>
-                    {canManageProperty && <td className="py-4 px-4 sm:px-6 text-right"><div className="size-7 bg-[var(--bg-subtle)] rounded-lg ml-auto" /></td>}
-                  </tr>
-                ))
-              ) : processedProperties.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={canManageProperty ? (!isPartner ? 8 : 7) : (!isPartner ? 7 : 6)}
-                    className="py-12 px-6 text-center"
-                  >
-                    <div className="size-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto mb-3">
-                      <Building2 className="size-5" />
-                    </div>
-                    <h4 className="text-sm font-medium text-[var(--text-primary)]">No properties found</h4>
+            ))
+          ) : processedProperties.length === 0 ? (
+            <tr>
+              <td colSpan={colCount} className="py-16 px-6 text-center">
+                <div className="size-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto mb-3">
+                  <Building2 className="size-5" />
+                </div>
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">No properties found</h4>
+              </td>
+            </tr>
+          ) : (
+            paginatedProperties.map((prop) => {
+              const locationText =
+                [prop.city, prop.state].filter(Boolean).join(', ') || prop.country || '—';
+
+              return (
+                <tr
+                  key={prop.id}
+                  onClick={() => navigate(`/units/properties/${prop.id}`)}
+                  className={`cursor-pointer hover:bg-[var(--bg-hover)]/60 transition-colors ${
+                    !prop.is_active ? 'text-[var(--text-muted)]' : ''
+                  }`}
+                >
+                  <td className="py-3.5 px-4 sm:px-5 whitespace-nowrap">
+                    <span className="font-mono text-xs font-semibold text-[var(--brand)]">
+                      {prop.code || '—'}
+                    </span>
                   </td>
+                  <td className="py-3.5 px-3 sm:px-4">
+                    <span className="font-medium text-[var(--text-primary)] block truncate">
+                      {prop.name}
+                    </span>
+                  </td>
+
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap truncate text-[var(--text-secondary)]">
+                    {locationText}
+                  </td>
+
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onNavigateToUnitsForProperty(prop.id, prop.name);
+                      }}
+                      className="text-xs font-medium text-[var(--brand)] hover:text-[var(--sage-text)] hover:underline transition-colors cursor-pointer tabular-nums"
+                    >
+                      {prop.units_count ?? 0} unit{(prop.units_count ?? 0) !== 1 ? 's' : ''}
+                    </button>
+                  </td>
+
+                  {!isPartner && (
+                    <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap font-medium text-[var(--text-primary)] tabular-nums">
+                      {formatNightlyRate(prop.base_rate, prop.currency)}
+                    </td>
+                  )}
+
+                  <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                    {prop.is_active ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sage-text)] font-medium">
+                        <span className="size-1.5 rounded-full bg-[var(--sage-text)]" />
+                        <span>Active</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                        <span className="size-1.5 rounded-full bg-[var(--border-strong)]" />
+                        <span>Archived</span>
+                      </span>
+                    )}
+                  </td>
+
+                  {canManageProperty && (
+                    <td className="py-3.5 px-3 sm:px-4 text-right whitespace-nowrap">
+                      <RowActionMenu
+                        label={`Actions for ${prop.name}`}
+                        items={[
+                          {
+                            label: 'Edit Property',
+                            icon: <Edit2 className="size-3.5" />,
+                            onClick: () => setEditingProperty(prop),
+                          },
+                          ...(prop.is_active
+                            ? [
+                                {
+                                  label: 'Archive Property',
+                                  icon: <Archive className="size-3.5" />,
+                                  tone: 'warn' as const,
+                                  onClick: () => setArchivingProperty(prop),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </td>
+                  )}
                 </tr>
-              ) : (
-                processedProperties.map((prop) => (
-                  <tr
-                    key={prop.id}
-                    onClick={() => setViewingProperty(prop)}
-                    className={`cursor-pointer hover:bg-[var(--bg-hover)]/60 transition-colors ${
-                      !prop.is_active ? 'text-[var(--text-muted)]' : ''
-                    }`}
-                  >
-                    <td className="py-3.5 px-4 sm:px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="size-8 rounded-lg bg-[var(--brand-nav-bg)] text-[var(--brand)] border border-[var(--brand-nav-border)] flex items-center justify-center shrink-0">
-                          <Building2 className="size-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="font-medium text-[var(--text-primary)] block truncate">
-                            {prop.name}
-                          </span>
-                          <span className="text-[11px] text-[var(--text-secondary)] block truncate">
-                            {prop.address || '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-                        <MapPin className="size-3.5 text-[var(--text-muted)] shrink-0" />
-                        <span>
-                          {prop.city ? `${prop.city}, ${prop.country}` : prop.country}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 whitespace-nowrap font-mono text-xs text-[var(--text-secondary)]">
-                      {prop.currency || 'PHP'}
-                    </td>
-
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onNavigateToUnitsForProperty(prop.id, prop.name);
-                        }}
-                        className="text-xs font-medium text-[var(--brand)] hover:text-[var(--sage-text)] hover:underline transition-colors cursor-pointer tabular-nums"
-                      >
-                        {prop.units_count ?? 0} unit{(prop.units_count ?? 0) !== 1 ? 's' : ''}
-                      </button>
-                    </td>
-
-                    <td className="py-3.5 px-4 whitespace-nowrap text-[var(--text-secondary)] tabular-nums">
-                      {prop.check_in_time || '14:00'} – {prop.check_out_time || '12:00'}
-                    </td>
-
-                    {!isPartner && (
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {prop.beds24_id ? (
-                          <span className="font-mono text-xs text-[var(--sage-text)] tabular-nums">
-                            #{prop.beds24_id}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)] text-xs">Unlinked</span>
-                        )}
-                      </td>
-                    )}
-
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      {prop.is_active ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sage-text)] font-medium">
-                          <CheckCircle2 className="size-3.5" />
-                          <span>Active</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                          <Archive className="size-3.5 text-[var(--text-muted)]" />
-                          <span>Archived</span>
-                        </span>
-                      )}
-                    </td>
-
-                    {canManageProperty && (
-                      <td className="py-3.5 px-4 sm:px-6 text-right whitespace-nowrap">
-                        <RowActionMenu
-                          label={`Actions for ${prop.name}`}
-                          items={[
-                            {
-                              label: 'Edit Property',
-                              icon: <Edit2 className="size-3.5" />,
-                              onClick: () => setEditingProperty(prop),
-                            },
-                            ...(prop.is_active
-                              ? [
-                                  {
-                                    label: 'Archive Property',
-                                    icon: <Archive className="size-3.5" />,
-                                    tone: 'warn' as const,
-                                    onClick: () => setArchivingProperty(prop),
-                                  },
-                                ]
-                              : []),
-                          ]}
-                        />
-                      </td>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <PropertyDetailModal
-        isOpen={!!viewingProperty}
-        onClose={() => setViewingProperty(null)}
-        property={viewingProperty}
-        isPartner={isPartner}
-        canManageProperty={canManageProperty}
-        onEdit={(prop) => setEditingProperty(prop)}
-        onArchive={(prop) => setArchivingProperty(prop)}
-        onViewUnits={onNavigateToUnitsForProperty}
+              );
+            })
+          )
+        }
+        footer={
+          <TablePaginationFooter
+            from={fromCount}
+            to={toCount}
+            total={total}
+            currentPage={currentPage}
+            lastPage={lastPage}
+            perPage={perPage}
+            onPageChange={setPage}
+            onPerPageChange={(nextPerPage) => {
+              setPerPage(nextPerPage);
+              setPage(1);
+            }}
+          />
+        }
       />
 
       {isCreateModalOpen && (

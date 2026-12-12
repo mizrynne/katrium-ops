@@ -1,24 +1,41 @@
-import React, { useState } from 'react';
-import { X, Plus, AlertCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  X,
+  Plus,
+  AlertCircle,
+  Search,
+  MapPin,
+  ChevronDown,
+  Loader2,
+  CheckCircle2,
+} from 'lucide-react';
 import type { StorePropertyRequest } from '@/types/property.types';
 import { PropertyMapPicker } from './PropertyMapPicker';
+import {
+  isFourDigitPostalCode,
+  lookupPhPostalCode,
+  searchPlaces,
+  type PlaceSearchResult,
+} from './ph-location-lookup';
+import { extractApiError } from './rate-utils';
 
 interface CreatePropertyModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: StorePropertyRequest) => Promise<void>;
-  isPartner: boolean;
+  isPartner?: boolean;
 }
 
 export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
-  isPartner,
+  isPartner = false,
 }) => {
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('PHP');
   const [timezone, setTimezone] = useState('Asia/Manila');
+  const [baseRate, setBaseRate] = useState<string>('');
   const [country, setCountry] = useState('PH');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
@@ -28,20 +45,179 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
   const [longitude, setLongitude] = useState<string>('');
   const [checkInTime, setCheckInTime] = useState('14:00');
   const [checkOutTime, setCheckOutTime] = useState('12:00');
-  const [beds24Id, setBeds24Id] = useState('');
+
+  // Primary "Postal Code or Place Search" state
+  const [locationQuery, setLocationQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
+  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
+  const [isResultsOpen, setIsResultsOpen] = useState(false);
+  const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
+  const [mapZoom, setMapZoom] = useState<number>(15);
+
+  // Progressive disclosure toggle for Leaflet map + raw lat/lng inputs
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isResultsOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsResultsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isResultsOpen]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
+
+  const runGeocodingSearch = async (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setIsResultsOpen(false);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setIsSearchingPlaces(true);
+    try {
+      const results = await searchPlaces(trimmed, controller.signal);
+      if (!controller.signal.aborted) {
+        setSearchResults(results);
+        setIsResultsOpen(results.length > 0);
+
+        if (isFourDigitPostalCode(trimmed) && results.length > 0) {
+          const first = results[0];
+          setZip(first.postalCode || trimmed);
+          if (first.city) setCity(first.city);
+          if (first.province) setState(first.province);
+          if (first.country) setCountry(first.country);
+          setLatitude(String(first.latitude));
+          setLongitude(String(first.longitude));
+          setMapZoom(13);
+          setIsResultsOpen(false);
+          setLocationFeedback(
+            `Postal code ${trimmed} · ${[first.city, first.province].filter(Boolean).join(', ')}`
+          );
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setSearchResults([]);
+        setIsResultsOpen(false);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsSearchingPlaces(false);
+      }
+    }
+  };
+
+  const handleLocationQueryChange = (val: string) => {
+    setLocationQuery(val);
+    const trimmed = val.trim();
+
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (!trimmed) {
+      abortRef.current?.abort();
+      setIsSearchingPlaces(false);
+      setSearchResults([]);
+      setIsResultsOpen(false);
+      setLocationFeedback(null);
+      return;
+    }
+
+    if (isFourDigitPostalCode(trimmed)) {
+      const localMatch = lookupPhPostalCode(trimmed);
+      if (localMatch) {
+        abortRef.current?.abort();
+        setIsSearchingPlaces(false);
+        setSearchResults([]);
+        setIsResultsOpen(false);
+        setZip(localMatch.postalCode);
+        setCity(localMatch.city);
+        setState(localMatch.province);
+        setCountry('PH');
+        setLatitude(String(localMatch.latitude));
+        setLongitude(String(localMatch.longitude));
+        setMapZoom(13);
+        setLocationFeedback(
+          `PH postal code ${localMatch.postalCode} · ${localMatch.city}, ${localMatch.province}`
+        );
+        return;
+      }
+    }
+
+    setLocationFeedback(null);
+
+    if (trimmed.length < 3) {
+      abortRef.current?.abort();
+      setIsSearchingPlaces(false);
+      setSearchResults([]);
+      setIsResultsOpen(false);
+      return;
+    }
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      void runGeocodingSearch(trimmed);
+    }, 350);
+  };
+
+  const handleSelectPlace = (place: PlaceSearchResult) => {
+    if (place.streetAddress) {
+      setAddress(place.streetAddress);
+    } else if (place.title && place.title !== place.city) {
+      setAddress(place.title);
+    }
+    if (place.city) setCity(place.city);
+    if (place.province) setState(place.province);
+    if (place.country) setCountry(place.country);
+    if (place.postalCode) setZip(place.postalCode);
+    setLatitude(String(place.latitude));
+    setLongitude(String(place.longitude));
+    setMapZoom(16);
+    setLocationQuery(place.title);
+    setLocationFeedback(
+      `Pinned ${place.title} (${place.latitude.toFixed(4)}, ${place.longitude.toFixed(4)})`
+    );
+    setIsResultsOpen(false);
+  };
 
   const handleMapCoordsChange = (lat: number | null, lng: number | null) => {
     setLatitude(lat !== null ? String(lat) : '');
     setLongitude(lng !== null ? String(lng) : '');
+    if (lat !== null && lng !== null) {
+      setMapZoom(16);
+    }
   };
 
   const parsedLat = latitude ? parseFloat(latitude) : null;
   const parsedLng = longitude ? parseFloat(longitude) : null;
+  const hasCoords = parsedLat !== null && parsedLng !== null && !Number.isNaN(parsedLat) && !Number.isNaN(parsedLng);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,13 +226,21 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
       return;
     }
 
+    const parsedRate = baseRate.trim() !== '' ? Number(baseRate) : null;
+    if (!isPartner && parsedRate !== null && (Number.isNaN(parsedRate) || parsedRate < 0)) {
+      setError('Base nightly rate must be a non-negative amount.');
+      return;
+    }
+
     setError(null);
+    setFieldErrors({});
     setIsSubmitting(true);
     try {
       const payload: StorePropertyRequest = {
         name: name.trim(),
         currency: currency.trim() || 'PHP',
         timezone: timezone.trim() || 'Asia/Manila',
+        ...(!isPartner ? { base_rate: parsedRate } : {}),
         country: country.trim() || 'PH',
         address: address.trim() || null,
         city: city.trim() || null,
@@ -66,15 +250,15 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
         longitude: longitude ? parseFloat(longitude) : null,
         check_in_time: checkInTime || '14:00',
         check_out_time: checkOutTime || '12:00',
-        beds24_id: !isPartner && beds24Id.trim() ? beds24Id.trim() : null,
       };
 
       await onSubmit(payload);
       onClose();
     } catch (err: unknown) {
       console.error('Failed to create property:', err);
-      const resMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setError(resMsg || (err as Error)?.message || 'Failed to create property.');
+      const extracted = extractApiError(err, 'Failed to create property.');
+      setError(extracted.message);
+      setFieldErrors(extracted.fieldErrors);
     } finally {
       setIsSubmitting(false);
     }
@@ -90,10 +274,16 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 bg-[var(--bg-subtle)]">
-          <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)] tracking-tight">
-            Add Property
-          </h2>
+          <div>
+            <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)] tracking-tight">
+              Add Property
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Property code is generated automatically after save.
+            </p>
+          </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
           >
@@ -122,7 +312,39 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
                 className={inputClass}
                 required
               />
+              {fieldErrors.name?.[0] && (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.name[0]}</p>
+              )}
             </div>
+
+            {!isPartner && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                  <span>Default Nightly Rate</span>
+                  <span className="text-[11px] text-[var(--text-muted)] font-normal">
+                    Optional · inherited by units without a custom rate
+                  </span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[var(--text-muted)] pointer-events-none">
+                    {currency.trim() || 'PHP'}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={99999999.99}
+                    step="0.01"
+                    value={baseRate}
+                    onChange={(e) => setBaseRate(e.target.value)}
+                    placeholder="0.00"
+                    className={`${inputClass} pl-12 tabular-nums`}
+                  />
+                </div>
+                {fieldErrors.base_rate?.[0] && (
+                  <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.base_rate[0]}</p>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">Currency</label>
@@ -134,6 +356,9 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
                 placeholder="PHP"
                 className={inputClass}
               />
+              {fieldErrors.currency?.[0] && (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.currency[0]}</p>
+              )}
             </div>
 
             <div>
@@ -145,12 +370,90 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
                 placeholder="Asia/Manila"
                 className={inputClass}
               />
+              {fieldErrors.timezone?.[0] && (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.timezone[0]}</p>
+              )}
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-subtle)]">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-3.5">
-              <div className="sm:col-span-3">
+          <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">
+            {/* Primary Postal Code or Place Search Field */}
+            <div ref={searchContainerRef} className="relative">
+              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+                Postal Code or Place Search
+              </label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[var(--text-muted)] pointer-events-none" />
+                <input
+                  type="text"
+                  value={locationQuery}
+                  onChange={(e) => handleLocationQueryChange(e.target.value)}
+                  onFocus={() => {
+                    if (searchResults.length > 0) setIsResultsOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void runGeocodingSearch(locationQuery);
+                    }
+                  }}
+                  placeholder="Enter 4-digit PH postal code (e.g. 2000) or landmark (e.g. Azure North San Fernando)"
+                  className="w-full h-10 pl-9 pr-9 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+                {isSearchingPlaces ? (
+                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-[var(--sage-text)] animate-spin" />
+                ) : (
+                  locationQuery && (
+                    <button
+                      type="button"
+                      onClick={() => handleLocationQueryChange('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-md hover:bg-[var(--bg-hover)] cursor-pointer"
+                      aria-label="Clear location search"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )
+                )}
+              </div>
+
+              {locationFeedback && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--sage-text)]">
+                  <CheckCircle2 className="size-3.5 shrink-0" />
+                  <span className="truncate">{locationFeedback}</span>
+                </p>
+              )}
+
+              {isResultsOpen && searchResults.length > 0 && (
+                <div
+                  role="listbox"
+                  className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl shadow-[var(--shadow-card)] overflow-hidden divide-y divide-[var(--border-subtle)] max-h-56 overflow-y-auto"
+                >
+                  {searchResults.map((place) => (
+                    <button
+                      key={place.id}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onClick={() => handleSelectPlace(place)}
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <MapPin className="size-4 text-[var(--sage-text)] shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-xs font-medium text-[var(--text-primary)] truncate">
+                          {place.title}
+                        </span>
+                        <span className="block text-[11px] text-[var(--text-secondary)] truncate">
+                          {place.subtitle}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
+              <div className="sm:col-span-4">
                 <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
                   Street Address
                 </label>
@@ -207,39 +510,77 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
                   className={inputClass}
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">Latitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={latitude}
-                  onChange={(e) => setLatitude(e.target.value)}
-                  placeholder="15.0441"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">Longitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={longitude}
-                  onChange={(e) => setLongitude(e.target.value)}
-                  placeholder="120.6976"
-                  className={inputClass}
-                />
-              </div>
             </div>
 
-            <div className="mt-3">
-              <PropertyMapPicker
-                latitude={parsedLat}
-                longitude={parsedLng}
-                onChange={handleMapCoordsChange}
-                propertyName={name.trim() || 'New Property'}
-              />
+            {/* Progressive Disclosure: Fine-tune map pin */}
+            <div className="pt-1">
+              <button
+                type="button"
+                aria-expanded={isMapExpanded}
+                onClick={() => setIsMapExpanded((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 hover:bg-[var(--bg-hover)]/65 transition-colors flex items-center justify-between gap-3 text-xs cursor-pointer"
+              >
+                <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                  <MapPin className="size-3.5 text-[var(--sage-text)] shrink-0" />
+                  <span>Fine-tune map pin</span>
+                </span>
+                <span className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                  {hasCoords ? (
+                    <span className="font-mono tabular-nums text-[var(--sage-text)]">
+                      {parsedLat?.toFixed(4)}, {parsedLng?.toFixed(4)}
+                    </span>
+                  ) : (
+                    <span className="text-[var(--text-muted)]">Optional</span>
+                  )}
+                  <ChevronDown
+                    className={`size-4 text-[var(--text-muted)] transition-transform duration-150 ${
+                      isMapExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {isMapExpanded && (
+                <div className="mt-3 space-y-3.5 pt-3 border-t border-[var(--border-subtle)]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+                        Latitude
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={latitude}
+                        onChange={(e) => setLatitude(e.target.value)}
+                        placeholder="15.0441"
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+                        Longitude
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={longitude}
+                        onChange={(e) => setLongitude(e.target.value)}
+                        placeholder="120.6976"
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </div>
+                  </div>
+
+                  <PropertyMapPicker
+                    latitude={parsedLat}
+                    longitude={parsedLng}
+                    onChange={handleMapCoordsChange}
+                    propertyName={name.trim() || 'New Property'}
+                    zoom={mapZoom}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -268,21 +609,6 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
                   className={inputClass}
                 />
               </div>
-
-              {!isPartner && (
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
-                    Beds24 Property ID
-                  </label>
-                  <input
-                    type="text"
-                    value={beds24Id}
-                    onChange={(e) => setBeds24Id(e.target.value)}
-                    placeholder="e.g. 109281"
-                    className={inputClass}
-                  />
-                </div>
-              )}
             </div>
           </div>
         </form>

@@ -8,9 +8,10 @@ import {
   Edit2,
   Archive,
   CheckCircle2,
-  Link2,
+  Tag,
 } from 'lucide-react';
 import type { Unit } from '@/types/unit.types';
+import { formatNightlyRate, resolveUnitEffectiveRate } from '@/features/properties/rate-utils';
 
 interface UnitDetailModalProps {
   isOpen: boolean;
@@ -20,6 +21,8 @@ interface UnitDetailModalProps {
   canManageUnits: boolean;
   onEdit: (unit: Unit) => void;
   onArchive: (unit: Unit) => void;
+  parentPropertyBaseRate?: number | null;
+  parentPropertyCurrency?: string;
 }
 
 export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
@@ -30,10 +33,10 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
   canManageUnits,
   onEdit,
   onArchive,
+  parentPropertyBaseRate,
+  parentPropertyCurrency,
 }) => {
   if (!isOpen || !unit) return null;
-
-  const isLinkedToBeds24 = Boolean(unit.beds24_room_id && unit.is_active);
 
   const formatDate = (iso?: string | null) => {
     if (!iso) return '—';
@@ -47,6 +50,18 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
       return iso;
     }
   };
+
+  const currency =
+    (unit.property && 'currency' in unit.property ? unit.property.currency : undefined) ||
+    parentPropertyCurrency ||
+    'PHP';
+  const effectiveRate = !isPartner
+    ? resolveUnitEffectiveRate(unit, { base_rate: parentPropertyBaseRate })
+    : null;
+  const isRateInherited =
+    !isPartner &&
+    (unit.base_rate === null || unit.base_rate === undefined) &&
+    effectiveRate !== null;
 
   return (
     <div
@@ -68,6 +83,11 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                 <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)] truncate">
                   {unit.name}
                 </h2>
+                {unit.display_code && (
+                  <span className="font-mono text-xs font-semibold text-[var(--brand)] bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] px-2 py-0.5 rounded-md">
+                    {unit.display_code}
+                  </span>
+                )}
                 {unit.is_active ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--sage-wash)] border border-[var(--sage-border)] text-[var(--sage-text)] text-[11px] font-medium">
                     <CheckCircle2 className="size-3" />
@@ -99,7 +119,11 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-5 text-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+          <div
+            className={`grid gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl overflow-hidden ${
+              isPartner ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'
+            }`}
+          >
             <div className="bg-[var(--bg-surface)] p-3.5">
               <span className="text-[11px] font-medium text-[var(--text-secondary)] block">
                 Guest Capacity
@@ -125,36 +149,36 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
             </div>
 
             {!isPartner && (
-              <div className="bg-[var(--bg-surface)] p-3.5 col-span-2 sm:col-span-1">
+              <div className="bg-[var(--bg-surface)] p-3.5">
                 <span className="text-[11px] font-medium text-[var(--text-secondary)] block">
-                  Beds24 Sync
+                  Nightly Rate
                 </span>
-                {isLinkedToBeds24 ? (
-                  <>
-                    <span className="mt-1 inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-[var(--sage-text)] tabular-nums">
-                      <Link2 className="size-3.5" />
-                      #{unit.beds24_room_id}
-                    </span>
-                    <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">
-                      Connected
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="mt-1 block text-sm font-semibold text-[var(--warn-text)]">
-                      Unlinked
-                    </span>
-                    <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">
-                      Needs room ID
-                    </span>
-                  </>
-                )}
+                <span className="mt-1 block font-serif text-xl font-semibold text-[var(--text-primary)] tabular-nums">
+                  {formatNightlyRate(effectiveRate, currency)}
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {effectiveRate === null
+                    ? 'No rate set'
+                    : isRateInherited
+                    ? 'Inherited from property'
+                    : 'Unit custom rate'}
+                </span>
               </div>
             )}
           </div>
 
           <div className="space-y-3 border border-[var(--border-subtle)] rounded-xl p-4 bg-[var(--bg-subtle)]/30">
             <div className="flex items-center justify-between gap-4">
+              <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
+                <Tag className="size-3.5 text-[var(--text-muted)]" />
+                Identifiers
+              </span>
+              <span className="font-mono text-[var(--text-primary)] text-right">
+                {unit.code} · #{unit.unit_number} · {unit.owner_code}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">
               <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
                 <GitBranch className="size-3.5 text-[var(--text-muted)]" />
                 Hierarchy
@@ -165,17 +189,26 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
             </div>
 
             {!isPartner && (
-              <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">
-                <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
-                  <Users className="size-3.5 text-[var(--text-muted)]" />
-                  Business Partner
-                </span>
-                <span className="font-medium text-[var(--text-primary)] text-right">
-                  {unit.partner
-                    ? `${unit.partner.name} (${unit.partner.email})`
-                    : 'House / Unassigned'}
-                </span>
-              </div>
+              <>
+                <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Users className="size-3.5 text-[var(--text-muted)]" />
+                    Unit Owner
+                  </span>
+                  <span className="font-medium text-[var(--text-primary)] text-right">
+                    {unit.partner
+                      ? `${unit.partner.name} (${unit.partner.email})`
+                      : 'KM'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-secondary)]">Partner Share</span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {unit.partner_share_percent ?? 70}%
+                  </span>
+                </div>
+              </>
             )}
 
             <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">
@@ -204,7 +237,14 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                     key={child.id}
                     className="px-3.5 py-2.5 bg-[var(--bg-surface)] flex items-center justify-between"
                   >
-                    <span className="font-medium text-[var(--text-primary)]">{child.name}</span>
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {child.display_code ? (
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)] mr-2">
+                          {child.display_code}
+                        </span>
+                      ) : null}
+                      {child.name}
+                    </span>
                     <span
                       className={`text-[11px] ${
                         child.is_active ? 'text-[var(--sage-text)]' : 'text-[var(--text-muted)]'

@@ -1,4 +1,5 @@
 import { api } from '@/lib/axios';
+import { voidBookingSystemRowsOffline } from '@/features/financials/ledger-api';
 import type {
   Booking,
   BookingList,
@@ -689,6 +690,9 @@ export async function updateBooking(id: number, payload: UpdateBookingPayload): 
     };
 
     mockBookings[idx] = updated;
+    if (updated.status === 'canceled' || updated.status === 'noshow') {
+      voidBookingSystemRowsOffline(id, `Booking status changed to ${updated.status}`);
+    }
     return { data: updated, success: true, message: 'Booking updated.' };
   }
 }
@@ -729,6 +733,7 @@ export async function cancelBooking(id: number): Promise<BookingItemWithMessage>
     };
 
     mockBookings[idx] = canceled;
+    voidBookingSystemRowsOffline(id, 'Booking canceled');
     return { data: canceled, success: true, message: 'Booking canceled.' };
   }
 }

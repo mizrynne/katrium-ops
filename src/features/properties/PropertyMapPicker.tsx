@@ -5,8 +5,6 @@ import 'leaflet/dist/leaflet.css';
 import { MapPin, RotateCcw } from 'lucide-react';
 
 const DEFAULT_COORDS: [number, number] = [15.0441, 120.6976];
-const AZURE_NORTH_COORDS: [number, number] = [15.0441, 120.6976];
-const MAGALANG_FARM_COORDS: [number, number] = [15.2285, 120.6582];
 
 const createCustomPinIcon = () => {
   return L.divIcon({
@@ -57,10 +55,15 @@ const MapClickHandler: React.FC<MapEventsProps> = ({ onLocationSelected }) => {
   return null;
 };
 
-const ChangeView: React.FC<{ center: [number, number]; zoom?: number }> = ({ center, zoom = 14 }) => {
+const ChangeView: React.FC<{ center: [number, number]; zoom?: number }> = ({ center, zoom = 15 }) => {
   const map = useMap();
   useEffect(() => {
     map.setView(center, zoom);
+    // Ensure Leaflet recalculates tile bounds when revealed inside an expandable container
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 60);
+    return () => window.clearTimeout(timer);
   }, [center, zoom, map]);
   return null;
 };
@@ -70,6 +73,7 @@ export interface PropertyMapPickerProps {
   longitude: number | null;
   onChange: (lat: number | null, lng: number | null) => void;
   propertyName?: string;
+  zoom?: number;
   className?: string;
 }
 
@@ -78,6 +82,7 @@ export const PropertyMapPicker: React.FC<PropertyMapPickerProps> = ({
   longitude,
   onChange,
   propertyName,
+  zoom = 15,
   className = '',
 }) => {
   const markerRef = useRef<L.Marker | null>(null);
@@ -116,58 +121,37 @@ export const PropertyMapPicker: React.FC<PropertyMapPickerProps> = ({
     onChange(null, null);
   };
 
-  const handleSetPreset = (presetCoords: [number, number]) => {
-    onChange(presetCoords[0], presetCoords[1]);
-  };
-
   return (
     <div className={`space-y-2 ${className}`}>
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5 text-[var(--text-primary)]">
-          <MapPin className="size-3.5 text-[var(--sage-text)]" />
-          <span className="font-medium">Coordinates</span>
+          <MapPin className="size-3.5 text-[var(--sage-text)] shrink-0" />
+          <span className="font-medium">Pin</span>
           {hasCoords ? (
             <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
               {latitude?.toFixed(6)}, {longitude?.toFixed(6)}
             </span>
           ) : (
-            <span className="text-[var(--text-muted)]">Click map to set</span>
+            <span className="text-[var(--text-muted)]">Click map or drag marker to place pin</span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        {hasCoords && (
           <button
             type="button"
-            onClick={() => handleSetPreset(AZURE_NORTH_COORDS)}
-            className="px-2 py-1 text-[11px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] rounded transition-colors cursor-pointer"
+            onClick={handleReset}
+            className="px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-wash)] rounded flex items-center gap-1 transition-colors cursor-pointer"
           >
-            Azure North
+            <RotateCcw className="size-3" />
+            <span>Reset</span>
           </button>
-          <button
-            type="button"
-            onClick={() => handleSetPreset(MAGALANG_FARM_COORDS)}
-            className="px-2 py-1 text-[11px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] rounded transition-colors cursor-pointer"
-          >
-            Magalang Farm
-          </button>
-
-          {hasCoords && (
-            <button
-              type="button"
-              onClick={handleReset}
-              className="px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-wash)] rounded flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="size-3" />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
-      <div className="relative w-full h-56 sm:h-64 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-subtle)]">
+      <div className="relative w-full h-52 sm:h-60 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-subtle)]">
         <MapContainer
           center={position}
-          zoom={14}
+          zoom={hasCoords ? zoom : 13}
           scrollWheelZoom={false}
           className="w-full h-full z-10"
         >
@@ -176,7 +160,7 @@ export const PropertyMapPicker: React.FC<PropertyMapPickerProps> = ({
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
-          <ChangeView center={position} />
+          <ChangeView center={position} zoom={hasCoords ? zoom : 13} />
           <MapClickHandler onLocationSelected={handleMapClick} />
 
           <Marker

@@ -14,6 +14,7 @@ export type PermissionSlug =
   | 'view:calendar'
   | 'manage:bookings'
   | 'view:bookings'
+  | 'approve:financials'
   | 'manage:financials'
   | 'view:financials';
 
@@ -87,6 +88,11 @@ export const PERMISSION_METADATA: Record<PermissionSlug, { label: string; catego
     label: 'View Bookings',
     category: 'Bookings & Reservations',
     description: 'View reservation details, guest assignments, and stay dates.',
+  },
+  'approve:financials': {
+    label: 'Approve & Send Statements',
+    category: 'Financials & Reports',
+    description: 'Approve, batch-approve, reopen, and email partner financial statements.',
   },
   'manage:financials': {
     label: 'Manage Financials',

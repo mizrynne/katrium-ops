@@ -1,4 +1,5 @@
 import { api } from '@/lib/axios';
+import { useAuthStore } from '@/stores/use-auth-store';
 import type {
   Guest,
   GuestList,
@@ -12,6 +13,25 @@ import type {
   CreateViolationPayload,
   ListViolationsParams,
 } from './types';
+
+function canAccessManageGuestsOffline(): boolean {
+  const user = useAuthStore.getState().user;
+  return Boolean(
+    user?.roles.includes('Superadmin') ||
+      user?.permissions.includes('manage:guests')
+  );
+}
+
+function projectGuestForCaller(guest: Guest, hasManageGuests: boolean): Guest {
+  if (hasManageGuests) return guest;
+  return {
+    id: guest.id,
+    first_name: guest.first_name,
+    last_name: guest.last_name,
+    full_name: guest.full_name,
+    country: guest.country,
+  };
+}
 
 // Initial mock dataset for guests
 let mockGuests: Guest[] = [
@@ -28,7 +48,7 @@ let mockGuests: Guest[] = [
     mobile: '+639175551234',
     tag: 'vip',
     notes: 'Prefers high-floor tower units at Azure North. Always leaves the unit spotless.',
-    bookings_count: 6,
+    bookings_count: 7,
     violations_count: 0,
     lifetime_value: 48500,
     created_at: '2026-04-10T08:15:00Z',
@@ -97,16 +117,16 @@ let mockGuests: Guest[] = [
     last_name: 'Lee',
     full_name: 'Jennifer Lee',
     country: 'US',
-    total_stays: 1,
+    total_stays: 0,
     is_returning_guest: false,
     email: 'jlee@travelcorp.com',
     phone: '+14155552671',
     mobile: '+14155552671',
     tag: 'regular',
-    notes: 'First-time traveler to Central Luzon. Requested tour recommendations.',
+    notes: 'Upcoming first-time stay in Central Luzon. Requested tour recommendations.',
     bookings_count: 1,
     violations_count: 0,
-    lifetime_value: 7500,
+    lifetime_value: 0,
     created_at: '2026-08-18T13:10:00Z',
     updated_at: '2026-08-18T13:10:00Z',
   },
@@ -226,10 +246,13 @@ export async function listGuests(params: ListGuestsParams = {}): Promise<GuestLi
       return firstA.localeCompare(firstB);
     });
 
+    const hasManageGuests = canAccessManageGuestsOffline();
     const total = filtered.length;
     const lastPage = Math.max(1, Math.ceil(total / perPage));
     const startIdx = (page - 1) * perPage;
-    const items = filtered.slice(startIdx, startIdx + perPage);
+    const items = filtered
+      .slice(startIdx, startIdx + perPage)
+      .map((g) => projectGuestForCaller(g, hasManageGuests));
 
     return {
       data: items,
@@ -264,11 +287,14 @@ export async function getGuest(id: number): Promise<GuestItem> {
     const guest = mockGuests.find((g) => g.id === id);
     if (!guest) throw new Error(`Guest #${id} not found`, { cause: err });
 
-    const guestViolations = mockViolations.filter((v) => v.guest_id === id);
+    const hasManageGuests = canAccessManageGuestsOffline();
+    const guestViolations = hasManageGuests
+      ? mockViolations.filter((v) => v.guest_id === id)
+      : undefined;
     return {
       data: {
-        ...guest,
-        violations: guestViolations,
+        ...projectGuestForCaller(guest, hasManageGuests),
+        ...(guestViolations ? { violations: guestViolations } : {}),
       },
     };
   }

@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { X, House, Save, AlertCircle, Users, Globe, Building2, GitBranch, Lock } from 'lucide-react';
+import { X, House, Save, AlertCircle, Users, Building2, GitBranch, Lock } from 'lucide-react';
 import type { Unit, UpdateUnitRequest } from '@/types/unit.types';
 import { PartnerPicker } from './PartnerPicker';
+import { extractApiError, formatNightlyRate } from '@/features/properties/rate-utils';
 
 interface EditUnitDrawerProps {
   isOpen: boolean;
@@ -10,7 +11,7 @@ interface EditUnitDrawerProps {
   onSubmit: (id: number, data: UpdateUnitRequest) => Promise<void>;
   existingUnits: Unit[];
   canManageUsers: boolean;
-  isPartner: boolean;
+  isPartner?: boolean;
 }
 
 export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
@@ -20,22 +21,28 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
   onSubmit,
   existingUnits,
   canManageUsers,
-  isPartner,
+  isPartner = false,
 }) => {
   const [name, setName] = useState(unit.name);
+  const [ownerCode, setOwnerCode] = useState(unit.owner_code || '');
+  const [baseRate, setBaseRate] = useState<string>(
+    unit.base_rate !== null && unit.base_rate !== undefined ? String(unit.base_rate) : ''
+  );
+  const [partnerSharePercent, setPartnerSharePercent] = useState<string>(
+    unit.partner_share_percent !== undefined ? String(unit.partner_share_percent) : '70'
+  );
   const [parentId, setParentId] = useState<number | null>(unit.parent_id);
   const [qty, setQty] = useState<number>(unit.qty || 1);
   const [capacity, setCapacity] = useState<number>(unit.capacity);
   const [maxAdults, setMaxAdults] = useState<number>(unit.max_adults ?? 1);
   const [maxChildren, setMaxChildren] = useState<number>(unit.max_children ?? 0);
   const [partnerId, setPartnerId] = useState<number | null>(unit.partner_id);
-  const [beds24RoomId, setBeds24RoomId] = useState<string>(
-    unit.beds24_room_id ? String(unit.beds24_room_id) : ''
-  );
   const [isActive, setIsActive] = useState<boolean>(unit.is_active);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   const eligibleParentUnits = useMemo(() => {
     return existingUnits.filter(
@@ -49,6 +56,11 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
 
   if (!isOpen) return null;
 
+  const initialOwnerCode = (unit.owner_code || '').toUpperCase();
+  const normalizedOwnerCode = ownerCode.trim().toUpperCase();
+  const isOwnerCodeDirty = normalizedOwnerCode !== initialOwnerCode && normalizedOwnerCode !== '';
+  const partnerChanged = partnerId !== unit.partner_id;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -61,11 +73,32 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
       return;
     }
 
+    const parsedRate = baseRate.trim() !== '' ? Number(baseRate) : null;
+    if (!isPartner && parsedRate !== null && (Number.isNaN(parsedRate) || parsedRate < 0)) {
+      setError('Nightly rate must be a non-negative amount.');
+      return;
+    }
+
+    const parsedShare =
+      partnerSharePercent.trim() !== '' ? Number(partnerSharePercent) : 70;
+    if (!isPartner && (Number.isNaN(parsedShare) || parsedShare < 0 || parsedShare > 100)) {
+      setError('Partner share percent must be between 0 and 100.');
+      setFieldErrors({ partner_share_percent: ['Enter a percentage between 0 and 100.'] });
+      return;
+    }
+
     setError(null);
+    setErrorStatus(undefined);
+    setFieldErrors({});
     setIsSubmitting(true);
     try {
+      // Never send `code`, `unit_number`, or `property_id` (immutable).
+      // Only send `owner_code` when the user actually changed it, so changing `partner_id`
+      // without editing `owner_code` lets the server recompute `owner_code` and `display_code`.
       const payload: UpdateUnitRequest = {
         name: name.trim(),
+        ...(isOwnerCodeDirty ? { owner_code: normalizedOwnerCode } : {}),
+        ...(!isPartner ? { base_rate: parsedRate, partner_share_percent: parsedShare } : {}),
         parent_id: parentId ? Number(parentId) : null,
         qty: Number(qty) || 1,
         capacity: Number(capacity) || 1,
@@ -75,26 +108,24 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
         is_active: isActive,
       };
 
-      if (!isPartner) {
-        payload.beds24_room_id = beds24RoomId.trim() ? beds24RoomId.trim() : null;
-      }
-
       await onSubmit(unit.id, payload);
       onClose();
     } catch (err: unknown) {
       console.error('Failed to update unit:', err);
-      const resData = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
-      if (resData?.errors?.parent_id) {
-        setError(resData.errors.parent_id[0]);
-      } else if (resData?.message) {
-        setError(resData.message);
-      } else {
-        setError((err as Error)?.message || 'Failed to update unit.');
+      const extracted = extractApiError(err, 'Failed to update unit.');
+      setError(extracted.message);
+      setErrorStatus(extracted.status);
+      setFieldErrors(extracted.fieldErrors);
+      if (extracted.status === 409) {
+        setIsActive(unit.is_active);
       }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const propCurrency = unit.property && 'currency' in unit.property ? unit.property.currency || 'PHP' : 'PHP';
+  const propBaseRate = unit.property && 'base_rate' in unit.property ? unit.property.base_rate : undefined;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/55 backdrop-blur-xs animate-in fade-in duration-200">
@@ -110,9 +141,16 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
               <div className="size-9 rounded-lg bg-[var(--brand-nav-bg)] text-[var(--brand)] flex items-center justify-center border border-[var(--brand-nav-border)] shrink-0">
                 <House className="size-4.5" />
               </div>
-              <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)] tracking-tight truncate">
-                Edit Unit: {unit.name}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)] tracking-tight truncate">
+                  Edit Unit: {unit.name}
+                </h2>
+                {unit.display_code && (
+                  <p className="text-[11px] font-mono text-[var(--text-secondary)]">
+                    {unit.display_code}
+                  </p>
+                )}
+              </div>
             </div>
             <button
               type="button"
@@ -126,7 +164,13 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
           {/* Form Body */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
             {error && (
-              <div className="p-3 bg-[var(--danger-wash)] border border-[var(--danger-border)] rounded-lg flex items-start gap-2.5 text-xs text-[var(--danger-text)]">
+              <div
+                className={`p-3 rounded-lg border flex items-start gap-2.5 text-xs ${
+                  errorStatus === 409
+                    ? 'bg-[var(--warn-wash)] border-[var(--warn-border)] text-[var(--warn-text)]'
+                    : 'bg-[var(--danger-wash)] border-[var(--danger-border)] text-[var(--danger-text)]'
+                }`}
+              >
                 <AlertCircle className="size-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
@@ -151,20 +195,53 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
               </label>
             </div>
 
-            {/* Immutable Property Display */}
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Building2 className="size-3.5 text-[var(--text-muted)]" />
-                  Assigned Property
-                </span>
-                <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
-                  <Lock className="size-3" />
-                  Read-only
-                </span>
-              </label>
-              <div className="h-10 px-3 bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] rounded-lg flex items-center text-xs text-[var(--text-secondary)] font-medium">
-                {unit.property?.name || `Property #${unit.property_id}`}
+            {/* Immutable Property & Code Identifiers */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Building2 className="size-3.5 text-[var(--text-muted)]" />
+                    Assigned Property
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
+                    <Lock className="size-3" />
+                    Read-only
+                  </span>
+                </label>
+                <div className="h-10 px-3 bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] rounded-lg flex items-center justify-between text-xs text-[var(--text-secondary)] font-medium">
+                  <span className="truncate">{unit.property?.name || `Property #${unit.property_id}`}</span>
+                  {unit.property?.code && (
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] shrink-0 ml-2">
+                      {unit.property.code}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                  <span>Unit Code</span>
+                  <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
+                    <Lock className="size-3" />
+                    Immutable
+                  </span>
+                </label>
+                <div className="h-10 px-3 bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] rounded-lg flex items-center text-xs font-mono font-semibold text-[var(--text-secondary)]">
+                  {unit.code}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                  <span>Unit Number</span>
+                  <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
+                    <Lock className="size-3" />
+                    Immutable
+                  </span>
+                </label>
+                <div className="h-10 px-3 bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] rounded-lg flex items-center text-xs font-mono text-[var(--text-secondary)]">
+                  {unit.unit_number}
+                </div>
               </div>
             </div>
 
@@ -180,7 +257,112 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
                 className="w-full h-10 px-3 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
                 required
               />
+              {fieldErrors.name?.[0] && (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.name[0]}</p>
+              )}
             </div>
+
+            {/* Editable Owner Code */}
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                <span>Owner Code</span>
+                <span className="text-[11px] text-[var(--text-muted)] font-normal">
+                  Display: <span className="font-mono">{normalizedOwnerCode || unit.owner_code}-{unit.code}</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                value={ownerCode}
+                onChange={(e) =>
+                  setOwnerCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                }
+                maxLength={6}
+                placeholder="e.g. KM"
+                className="w-full h-10 px-3 text-xs sm:text-sm font-mono bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+              />
+              {fieldErrors.owner_code?.[0] ? (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.owner_code[0]}</p>
+              ) : partnerChanged && !isOwnerCodeDirty ? (
+                <p className="mt-1 text-[11px] text-[var(--sage-text)]">
+                  Partner changed — owner code and display code will recompute automatically on save.
+                </p>
+              ) : partnerChanged && isOwnerCodeDirty ? (
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Custom owner code will override partner initials on save.
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  2–6 chars A-Z0-9 · updates the readable display code
+                </p>
+              )}
+            </div>
+
+            {/* Staff-only Base Nightly Rate & Partner Share */}
+            {!isPartner && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between gap-2">
+                    <span>Nightly Base Rate</span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-normal truncate">
+                      {propBaseRate !== null && propBaseRate !== undefined
+                        ? `Clear to inherit (${formatNightlyRate(propBaseRate, propCurrency)})`
+                        : 'Clear to inherit'}
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[var(--text-muted)] pointer-events-none">
+                      {propCurrency}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={99999999.99}
+                      step="0.01"
+                      value={baseRate}
+                      onChange={(e) => setBaseRate(e.target.value)}
+                      placeholder={
+                        propBaseRate !== null && propBaseRate !== undefined
+                          ? `Inherits ${propBaseRate}`
+                          : 'Inherits property rate'
+                      }
+                      className="w-full h-10 pl-12 pr-3 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+                    />
+                  </div>
+                  {fieldErrors.base_rate?.[0] && (
+                    <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.base_rate[0]}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                    <span>Partner Share (%)</span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-normal">
+                      0–100 · default 70%
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      value={partnerSharePercent}
+                      onChange={(e) => setPartnerSharePercent(e.target.value)}
+                      placeholder="70"
+                      className="w-full h-10 pl-3 pr-8 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[var(--text-muted)] pointer-events-none">
+                      %
+                    </span>
+                  </div>
+                  {fieldErrors.partner_share_percent?.[0] && (
+                    <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                      {fieldErrors.partner_share_percent[0]}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Parent Unit with cycle prevention */}
             <div>
@@ -199,10 +381,13 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
                 <option value="">None (Standalone Unit)</option>
                 {eligibleParentUnits.map((u) => (
                   <option key={u.id} value={u.id}>
-                    Sub-room of: {u.name}
+                    Sub-room of: {u.display_code ? `${u.display_code} · ` : ''}{u.name}
                   </option>
                 ))}
               </select>
+              {fieldErrors.parent_id?.[0] && (
+                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.parent_id[0]}</p>
+              )}
             </div>
 
             {/* Capacity & Occupancy Limits */}
@@ -266,29 +451,13 @@ export const EditUnitDrawer: React.FC<EditUnitDrawerProps> = ({
               </div>
             </div>
 
-            {/* Partner Assignment & Beds24 */}
+            {/* Partner Assignment */}
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3.5">
               <PartnerPicker
                 value={partnerId}
                 onChange={setPartnerId}
                 canManageUsers={canManageUsers}
               />
-
-              {!isPartner && (
-                <div>
-                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center gap-1.5">
-                    <Globe className="size-3.5 text-[var(--text-muted)]" />
-                    Beds24 Room ID
-                  </label>
-                  <input
-                    type="text"
-                    value={beds24RoomId}
-                    onChange={(e) => setBeds24RoomId(e.target.value)}
-                    placeholder="e.g. 80911"
-                    className="w-full h-10 px-3 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
-                  />
-                </div>
-              )}
             </div>
           </form>
 

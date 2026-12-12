@@ -13,6 +13,7 @@ import {
     Users,
     Calculator,
     FileText,
+    SlidersHorizontal,
     Sun,
     Moon,
     X,
@@ -60,9 +61,10 @@ export function Sidebar({
             { name: 'Dashboard', path: '/', icon: LayoutDashboard },
             { name: 'Booking Calendar', path: '/calendar', icon: Calendar, permissions: ['view:calendar', 'manage:calendar'] },
             { name: 'Guest Management', path: '/guests', icon: User, permissions: ['manage:guests', 'view:bookings'] },
-            { name: 'Unit Management', path: '/units', icon: House, permissions: ['view:units', 'manage:units'] },
+            { name: 'Property Management', path: '/units', icon: House, permissions: ['view:units', 'manage:units'] },
             { name: 'Financial Ledger', path: '/ledger', icon: Calculator, permissions: ['view:financials', 'manage:financials'] },
-            { name: 'Financial Reports', path: '/reports', icon: FileText, permissions: ['view:financials', 'manage:financials'] },
+            { name: 'Financial Reports', path: '/reports', icon: FileText, permissions: ['view:financials', 'manage:financials', 'approve:financials'] },
+            { name: 'Financial Rules', path: '/financial-rules', icon: SlidersHorizontal, permissions: ['manage:financials'] },
             { name: 'User Management', path: '/users', icon: Users, permissions: ['manage:users'] }
         ];
 

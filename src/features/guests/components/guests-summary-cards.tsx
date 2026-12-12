@@ -18,7 +18,7 @@ export const GuestsSummaryCards: React.FC<GuestsSummaryCardsProps> = ({
 }) => {
   const totalGuests = guests.length;
   const returningGuests = guests.filter(
-    (g) => g.is_returning_guest || (g.total_stays !== undefined && g.total_stays > 1)
+    (g) => g.is_returning_guest ?? (g.total_stays !== undefined && g.total_stays >= 1)
   ).length;
   const vipGuests = guests.filter((g) => g.tag === 'vip').length;
   const blacklistedGuests = guests.filter((g) => g.tag === 'blacklisted').length;
