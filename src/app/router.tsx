@@ -8,6 +8,7 @@ import BookingCalendar from './routes/booking-calendar';
 import PropertyUnitLayout from './routes/property-unit-layout';
 import GuestManagement from './routes/guest-management';
 import BookingPortal from './routes/booking-portal';
+import FinancialStatement from './routes/financial-statement';
 import FinancialLedger from './routes/financial-ledger';
 import FinancialReports from './routes/financial-reports';
 import FinancialRules from './routes/financial-rules';
@@ -70,6 +71,12 @@ export const router = createBrowserRouter([
                     },
                     { 
                         path: 'ledger', 
+                        element: <ProtectedRoute requiredPermissions={['view:financials', 'manage:financials']} />,
+                        handle: { title: "Financial Statement" },
+                        children: [{ index: true, element: <FinancialStatement /> }]
+                    },
+                    { 
+                        path: 'financial-ledger', 
                         element: <ProtectedRoute requiredPermissions={['view:financials', 'manage:financials']} />,
                         handle: { title: "Financial Ledger" },
                         children: [{ index: true, element: <FinancialLedger /> }]

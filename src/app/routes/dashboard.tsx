@@ -103,7 +103,7 @@ export default function Dashboard() {
             </div>
 
             <Link
-              to={`/ledger?origin=adjustment&audit_month=${openMonth}`}
+              to={`/financial-ledger?origin=adjustment&audit_month=${openMonth}`}
               className="px-3.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--warn-border)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
               <span>Inspect in Ledger</span>
@@ -143,7 +143,7 @@ export default function Dashboard() {
                       <>
                         <span aria-hidden="true">·</span>
                         <Link
-                          to={`/ledger?origin=adjustment&audit_month=${openMonth}&unit_id=${adj.unit_id}`}
+                          to={`/financial-ledger?origin=adjustment&audit_month=${openMonth}&unit_id=${adj.unit_id}`}
                           className="text-[var(--brand)] font-mono hover:underline"
                         >
                           Booking #{adj.booking_id}
@@ -240,10 +240,10 @@ export default function Dashboard() {
             </div>
             <div>
               <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                Financial Ledger
+                Financial Statement
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Post utilities, review booking payouts, and run monthly rules.
+                Review income, expenses, and net profit across owned and co-owned properties.
               </p>
             </div>
           </Link>

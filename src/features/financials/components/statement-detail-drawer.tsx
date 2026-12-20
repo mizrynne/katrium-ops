@@ -786,7 +786,7 @@ export const StatementDetailDrawer: React.FC<StatementDetailDrawerProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {detail && (
               <Link
-                to={`/ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}`}
+                to={`/financial-ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}`}
                 onClick={onClose}
                 className="px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { api } from '@/lib/axios';
-import { useAuthStore, type User } from '@/stores/use-auth-store';
+import { api, isOfflineDemoMode } from '@/lib/axios';
+import { DEMO_USER, useAuthStore, type User } from '@/stores/use-auth-store';
 
 export function AuthInitializer({ children }: { children: ReactNode }) {
     const { token, setUser, logout } = useAuthStore();
@@ -9,6 +9,12 @@ export function AuthInitializer({ children }: { children: ReactNode }) {
     useEffect(() => {
         const restoreSession = async () => {
             if (!token) {
+                setIsInitializing(false);
+                return;
+            }
+
+            if (isOfflineDemoMode() || token === 'demo-token') {
+                setUser(DEMO_USER);
                 setIsInitializing(false);
                 return;
             }

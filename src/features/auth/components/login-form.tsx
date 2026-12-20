@@ -1,15 +1,27 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GoogleSignInButton } from './google-sign-in-button';
-import { api } from '@/lib/axios';
+import { api, isOfflineDemoMode } from '@/lib/axios';
+import { DEMO_USER, useAuthStore } from '@/stores/use-auth-store';
 
 export const LoginForm: React.FC = () => {
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const navigate = useNavigate();
+	const login = useAuthStore((state) => state.login);
 
 	const handleGoogleLogin = async () => {
 		setIsLoading(true);
 		setError(null);
+
+		if (isOfflineDemoMode()) {
+			login(DEMO_USER, 'demo-token');
+			navigate('/', { replace: true });
+			setIsLoading(false);
+			return;
+		}
+
 		try {
 			const response = await api.get<{ url: string }>('/auth/google/redirect');
 			if (response.data?.url) {
@@ -17,9 +29,10 @@ export const LoginForm: React.FC = () => {
 			} else {
 					throw new Error('No redirect URL received from server.');
 			}
-		} catch (err: any) {
+		} catch (err: unknown) {
 			console.error('Google login failed:', err);
-			setError(err.response?.data?.message || 'Failed to initiate Google Login.');
+			const apiErr = err as { response?: { data?: { message?: string } } };
+			setError(apiErr.response?.data?.message || 'Failed to initiate Google Login.');
 		}
 			setIsLoading(false);
 	};

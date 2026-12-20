@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { X, Tag, Save, Plus, AlertCircle, Lock } from 'lucide-react';
+import {
+  X,
+  Tag,
+  Save,
+  Plus,
+  AlertCircle,
+  Lock,
+  ChevronRight,
+  ChevronDown,
+} from 'lucide-react';
 import { extractApiError } from '@/features/properties/rate-utils';
 import type {
   TransactionCategory,
@@ -45,6 +54,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
   );
   const [sortOrder, setSortOrder] = useState<number>(editingCategory?.sort_order ?? 100);
   const [isActive, setIsActive] = useState<boolean>(editingCategory?.is_active ?? true);
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +89,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
 
     const cleanedStatementLine = statementLine.trim().toLowerCase();
     if (!/^[a-z0-9_]+$/.test(cleanedStatementLine)) {
+      setIsAdvancedOpen(true);
       setError('Statement line must contain only lowercase letters, numbers, and underscores.');
       setFieldErrors({
         statement_line: [
@@ -90,6 +101,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
 
     const cleanedSlug = slug.trim().toLowerCase();
     if (!isEditing && cleanedSlug && !/^[a-z0-9_]+$/.test(cleanedSlug)) {
+      setIsAdvancedOpen(true);
       setError('Slug must contain only lowercase letters, numbers, and underscores.');
       setFieldErrors({
         slug: ['Slug may only contain lowercase letters, numbers, and underscores.'],
@@ -137,6 +149,13 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
       const extracted = extractApiError(err, 'Failed to save transaction category.');
       setError(extracted.message);
       setFieldErrors(extracted.fieldErrors);
+      if (
+        extracted.fieldErrors.slug?.length ||
+        extracted.fieldErrors.statement_line?.length ||
+        extracted.fieldErrors.sort_order?.length
+      ) {
+        setIsAdvancedOpen(true);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -163,8 +182,8 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {isLocked
-                  ? 'System-locked category · accounting behavior fields are fixed.'
-                  : 'Group ledger postings and financial rules onto statement lines.'}
+                  ? 'Built-in category · accounting behavior fields are locked.'
+                  : 'Group ledger entries and financial rules onto statement lines.'}
               </p>
             </div>
           </div>
@@ -191,90 +210,28 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
             <div className="p-3 bg-[var(--bg-subtle)] border border-[var(--border-strong)] rounded-lg flex items-start gap-2.5 text-[11px] text-[var(--text-secondary)]">
               <Lock className="size-3.5 text-[var(--brand)] shrink-0 mt-0.5" />
               <span>
-                This is a system category. You can update its display name, statement line, monthly
-                entry requirement, and sort order, while type, treatment, owner add-back, and active
-                status remain locked.
+                This is a built-in category. You can update its display name, monthly entry
+                requirement, and system mapping, while type, owner payout treatment, add-back, and
+                active status remain locked.
               </span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
-                Category Name <span className="text-[var(--danger-text)]">*</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Fiber Internet / Wi-Fi"
-                className="w-full h-10 px-3 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
-                required
-              />
-              {fieldErrors.name?.[0] && (
-                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.name[0]}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
-                <span>Slug</span>
-                {isEditing ? (
-                  <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
-                    <Lock className="size-3" />
-                    Immutable
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-[var(--text-muted)] font-normal">Optional</span>
-                )}
-              </label>
-              <input
-                type="text"
-                value={slug}
-                disabled={isEditing}
-                onChange={(e) =>
-                  setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
-                }
-                placeholder="Auto-generated if blank"
-                className={`w-full h-10 px-3 text-xs font-mono border rounded-lg focus:outline-none ${
-                  isEditing
-                    ? 'bg-[var(--bg-subtle)]/70 border-[var(--border-subtle)] text-[var(--text-secondary)] cursor-not-allowed'
-                    : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:font-sans focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]'
-                }`}
-              />
-              {fieldErrors.slug?.[0] ? (
-                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.slug[0]}</p>
-              ) : (
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  {isEditing ? 'Cannot be changed after creation.' : 'Lowercase letters, numbers, and _'}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
-                Statement Line <span className="text-[var(--danger-text)]">*</span>
-              </label>
-              <input
-                type="text"
-                value={statementLine}
-                onChange={(e) =>
-                  setStatementLine(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
-                }
-                placeholder="e.g. utilities, misc"
-                className="w-full h-10 px-3 text-xs font-mono bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
-                required
-              />
-              {fieldErrors.statement_line?.[0] ? (
-                <p className="mt-1 text-[11px] text-[var(--danger-text)]">
-                  {fieldErrors.statement_line[0]}
-                </p>
-              ) : (
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  Groups categories on printed statements
-                </p>
-              )}
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+              Category Name <span className="text-[var(--danger-text)]">*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Fiber Internet / Wi-Fi"
+              className="w-full h-10 px-3 text-xs sm:text-sm bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+              required
+            />
+            {fieldErrors.name?.[0] && (
+              <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.name[0]}</p>
+            )}
           </div>
 
           {/* Type & Treatment */}
@@ -282,7 +239,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
             <div>
               <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
                 <span>
-                  Flow Type <span className="text-[var(--danger-text)]">*</span>
+                  Type <span className="text-[var(--danger-text)]">*</span>
                 </span>
                 {isLocked && <Lock className="size-3 text-[var(--text-muted)]" />}
               </label>
@@ -299,7 +256,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                         : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                     } ${isLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
                   >
-                    {option === 'income' ? 'Income' : 'Expense'}
+                    {option === 'income' ? 'Money In' : 'Money Out'}
                   </button>
                 ))}
               </div>
@@ -310,7 +267,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
-                <span>Treatment</span>
+                <span>Accounting Scope</span>
                 {isLocked && <Lock className="size-3 text-[var(--text-muted)]" />}
               </label>
               <select
@@ -324,7 +281,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                 }`}
               >
                 <option value="operating">Operating (affects Net Profit)</option>
-                <option value="owner_settlement">Owner Settlement (remittance only)</option>
+                <option value="owner_settlement">Owner Payout Only (remittance only)</option>
               </select>
               {fieldErrors.treatment?.[0] && (
                 <p className="mt-1 text-[11px] text-[var(--danger-text)]">
@@ -334,7 +291,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
             </div>
           </div>
 
-          {/* Accounting Flags & Sort Order */}
+          {/* Behavior & Status */}
           <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
             <label
               className={`flex items-start gap-3 p-3 rounded-xl border transition-colors ${
@@ -352,11 +309,11 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
               />
               <div className="min-w-0">
                 <span className="font-medium text-[var(--text-primary)] block">
-                  Owner Add-Back
+                  Added back to owner payout
                 </span>
                 <span className="text-[11px] text-[var(--text-secondary)] block">
                   {canUseOwnerAddback
-                    ? 'Added back to the owner in remittance (e.g. prorated association dues).'
+                    ? 'Added back to the unit owner remittance (e.g. prorated association dues).'
                     : 'Available only for operating expense categories.'}
                 </span>
               </div>
@@ -371,52 +328,149 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
               />
               <div className="min-w-0">
                 <span className="font-medium text-[var(--text-primary)] block">
-                  Requires Monthly Entry
+                  Required monthly bill
                 </span>
                 <span className="text-[11px] text-[var(--text-secondary)] block">
-                  Statement approval requires a row for this category (a ₱0 row counts).
+                  Statement approval requires an entry for this category (a ₱0 entry counts).
                 </span>
               </div>
             </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
-                  Sort Order
-                </label>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                <span>Status</span>
+                {isLocked && <Lock className="size-3 text-[var(--text-muted)]" />}
+              </label>
+              <label
+                className={`h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex items-center justify-between ${
+                  isLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              >
+                <span className="text-xs text-[var(--text-primary)]">
+                  {isActive ? 'Active' : 'Inactive'}
+                </span>
                 <input
-                  type="number"
-                  min={0}
-                  max={9999}
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                  className="w-full h-9 px-3 text-xs bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+                  type="checkbox"
+                  checked={isActive}
+                  disabled={isLocked}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="size-4 accent-[var(--cta)]"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
-                  <span>Status</span>
-                  {isLocked && <Lock className="size-3 text-[var(--text-muted)]" />}
-                </label>
-                <label
-                  className={`h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex items-center justify-between ${
-                    isLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
-                  }`}
-                >
-                  <span className="text-xs text-[var(--text-primary)]">
-                    {isActive ? 'Active' : 'Inactive'}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={isActive}
-                    disabled={isLocked}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="size-4 accent-[var(--cta)]"
-                  />
-                </label>
-              </div>
+              </label>
             </div>
+          </div>
+
+          {/* Collapsible Advanced / System Mapping */}
+          <div className="pt-3 border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              aria-expanded={isAdvancedOpen}
+              onClick={() => setIsAdvancedOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between py-1.5 text-left text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {isAdvancedOpen ? (
+                  <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-[var(--text-muted)]" />
+                )}
+                <span>Advanced / System Mapping</span>
+              </span>
+              <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                Slug, statement line &amp; sort order
+              </span>
+            </button>
+
+            {isAdvancedOpen && (
+              <div className="mt-3 p-3.5 rounded-xl bg-[var(--bg-subtle)]/60 border border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
+                    <span>Slug</span>
+                    {isEditing ? (
+                      <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 uppercase tracking-wider">
+                        <Lock className="size-3" />
+                        Immutable
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-[var(--text-muted)] font-normal">
+                        Optional
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="text"
+                    value={slug}
+                    disabled={isEditing}
+                    onChange={(e) =>
+                      setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
+                    }
+                    placeholder="Auto-generated if blank"
+                    className={`w-full h-9 px-3 text-xs font-mono border rounded-lg focus:outline-none ${
+                      isEditing
+                        ? 'bg-[var(--bg-subtle)]/70 border-[var(--border-subtle)] text-[var(--text-secondary)] cursor-not-allowed'
+                        : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:font-sans focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]'
+                    }`}
+                  />
+                  {fieldErrors.slug?.[0] ? (
+                    <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                      {fieldErrors.slug[0]}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      {isEditing
+                        ? 'Cannot be changed after creation.'
+                        : 'Lowercase letters, numbers, and _'}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+                    Statement Line <span className="text-[var(--danger-text)]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={statementLine}
+                    onChange={(e) =>
+                      setStatementLine(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
+                    }
+                    placeholder="e.g. utilities, misc"
+                    className="w-full h-9 px-3 text-xs font-mono bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+                    required
+                  />
+                  {fieldErrors.statement_line?.[0] ? (
+                    <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                      {fieldErrors.statement_line[0]}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      Groups categories on printed statements
+                    </p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">
+                    Sort Order
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={9999}
+                    value={sortOrder}
+                    onChange={(e) =>
+                      setSortOrder(Math.max(0, parseInt(e.target.value, 10) || 0))
+                    }
+                    className="w-full sm:w-44 h-9 px-3 text-xs bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)]"
+                  />
+                  {fieldErrors.sort_order?.[0] && (
+                    <p className="mt-1 text-[11px] text-[var(--danger-text)]">
+                      {fieldErrors.sort_order[0]}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </form>
 

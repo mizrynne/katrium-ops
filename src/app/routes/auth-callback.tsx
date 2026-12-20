@@ -20,8 +20,9 @@ export default function AuthCallback() {
                 
                 login(user, token);
                 navigate('/', { replace: true });
-            } catch (error: any) {
-                console.error('OAuth Callback Error:', error.response?.data || error);
+            } catch (error: unknown) {
+                const errObj = error as { response?: { data?: unknown } };
+                console.error('OAuth Callback Error:', errObj.response?.data || error);
                 navigate('/login?error=unauthorized', { replace: true });
             }
         };

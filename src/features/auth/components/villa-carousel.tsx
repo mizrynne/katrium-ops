@@ -8,7 +8,7 @@ export interface VillaShowcase {
   imageUrl: string;
 }
 
-export const villas: VillaShowcase[] = [
+const villas: VillaShowcase[] = [
   {
     id: 'azure-north-pampanga',
     name: 'Azure North Pampanga',
