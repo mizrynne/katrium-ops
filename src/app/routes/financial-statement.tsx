@@ -285,8 +285,8 @@ export default function FinancialStatement() {
     } else {
       sp.set('all_months', '1');
     }
-    const qs = sp.toString();
-    return qs ? `/financial-ledger?${qs}` : '/financial-ledger';
+    sp.set('from', 'statement');
+    return `/financial-ledger?${sp.toString()}`;
   }, [
     scopeTier,
     effectivePropertyId,
@@ -325,6 +325,7 @@ export default function FinancialStatement() {
       sp.set('date_to', col.dateTo);
     }
 
+    sp.set('from', 'statement');
     navigate(`/financial-ledger?${sp.toString()}`);
   };
 

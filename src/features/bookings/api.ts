@@ -279,7 +279,7 @@ let mockBookings: Booking[] = [
       email: 'marcus.chen@outlook.com',
       phone: '+6591234567',
     },
-    ota_source: 'expedia',
+    ota_source: 'booking',
     status: 'confirmed',
     check_in: '2026-11-25T15:00:00',
     check_out: '2026-11-28T11:00:00',
@@ -291,7 +291,7 @@ let mockBookings: Booking[] = [
     deposit: 5000,
     balance_due: 0,
     commission_amount: 6300,
-    channel_confirmation_code: 'EXP-908123',
+    channel_confirmation_code: 'BKG-908123',
     sync: {
       status: 'synced',
       last_synced_at: '2026-11-05T11:00:00Z',

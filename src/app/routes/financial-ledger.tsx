@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import {
   useQuery,
   useMutation,
@@ -53,11 +53,19 @@ import {
   type GenerateMonthlyBody,
   type LedgerOrigin,
   type LedgerRow,
-  type LedgerRowMeta,
   type LedgerSort,
   type StoreLedgerBody,
   type UpdateLedgerBody,
 } from '@/features/financials/ledger-types';
+import {
+  FINANCIAL_LABELS,
+  formatAuditMonthShort,
+  formatAuditMonthSubline,
+  formatChannelLabel,
+  formatEntryTypeLabel,
+  formatSourceLabel,
+  hasPayoutMeta,
+} from '@/features/financials/terminology';
 import type { CategoryTreatment, CategoryType } from '@/features/financials/types';
 import type { Property } from '@/types/property.types';
 import type { Unit } from '@/types/unit.types';
@@ -71,7 +79,7 @@ import {
 } from '@/features/financials/components/ledger-entry-modal';
 import { BulkLedgerModal } from '@/features/financials/components/bulk-ledger-modal';
 import { VoidLedgerModal } from '@/features/financials/components/void-ledger-modal';
-import { LedgerDetailModal } from '@/features/financials/components/ledger-detail-modal';
+import { LedgerEntryDrawer } from '@/features/financials/components/ledger-entry-drawer';
 import { GenerateMonthlyModal } from '@/features/financials/components/generate-monthly-modal';
 
 type LedgerViewTab =
@@ -87,50 +95,17 @@ function shiftYearMonth(ym: string, deltaMonths: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-function hasPayoutMeta(meta: LedgerRowMeta | null | undefined): boolean {
-  if (!meta) return false;
-  return (
-    meta.price !== undefined ||
-    meta.commission !== undefined ||
-    meta.price_plus_commission !== undefined ||
-    meta.beds24_booking_id !== undefined ||
-    meta.beds24_modified_time !== undefined
-  );
-}
-
-const CHANNEL_LABEL_MAP: Record<string, string> = {
-  direct: 'Direct',
-  airbnb: 'Airbnb',
-  facebook: 'Facebook',
-  booking: 'Booking.com',
-  agoda: 'Agoda',
-  expedia: 'Expedia',
-};
-
-function formatAddedByLabel(row: LedgerRow): string {
-  switch (row.origin) {
-    case 'manual':
-      return 'Manual';
-    case 'rule':
-      return 'Auto Rule';
-    case 'adjustment':
-      return 'Adjustment';
-    case 'booking':
-      return row.channel === 'airbnb' ? 'Airbnb Sync' : 'Booking Sync';
-    default:
-      return row.origin;
-  }
-}
-
-function formatChannelLabel(channel: string | null): string {
-  if (!channel) return '—';
-  return CHANNEL_LABEL_MAP[channel.toLowerCase()] ?? channel;
-}
-
 export default function FinancialLedger() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { user } = useAuthStore();
+
+  const navOrigin =
+    searchParams.get('from') ||
+    (location.state as { from?: string } | null)?.from ||
+    'statement';
+  const cameFromReports = navOrigin === 'reports';
 
   const isSuperadmin = Boolean(user?.roles.includes('Superadmin'));
   const isPartner = Boolean(user?.roles.includes('Partner')) && !isSuperadmin;
@@ -202,7 +177,7 @@ export default function FinancialLedger() {
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [voidingRow, setVoidingRow] = useState<LedgerRow | null>(null);
-  const [viewingRow, setViewingRow] = useState<LedgerRow | null>(null);
+  const [selectedRow, setSelectedRow] = useState<LedgerRow | null>(null);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
   const moreActionsRef = useRef<HTMLDivElement>(null);
 
@@ -268,12 +243,18 @@ export default function FinancialLedger() {
     queryFn: () => listTransactionCategories(),
   });
 
-  const properties: Property[] = propertiesData?.data ?? [];
+  const properties: Property[] = useMemo(
+    () => propertiesData?.data ?? [],
+    [propertiesData?.data]
+  );
   const units: Unit[] = useMemo(
     () => (unitsData?.data ?? []) as unknown as Unit[],
     [unitsData?.data]
   );
-  const categories = categoriesData?.data ?? [];
+  const categories = useMemo(
+    () => categoriesData?.data ?? [],
+    [categoriesData?.data]
+  );
 
   // Summary lookup for statement lock awareness when viewing a specific month
   const { data: monthSummaryData } = useQuery({
@@ -380,6 +361,8 @@ export default function FinancialLedger() {
   const invalidateLedgerAndSummary = () => {
     queryClient.invalidateQueries({ queryKey: ['ledger'] });
     queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['statements'] });
+    queryClient.invalidateQueries({ queryKey: ['statement'] });
   };
 
   const createMutation = useMutation({
@@ -465,12 +448,6 @@ export default function FinancialLedger() {
     setIsEntryModalOpen(true);
   };
 
-  const handleOpenEdit = (row: LedgerRow) => {
-    setEditingRow(row);
-    setEntryPreset(null);
-    setIsEntryModalOpen(true);
-  };
-
   const handleSubmitEntry = async (
     payload: StoreLedgerBody | UpdateLedgerBody,
     rowId?: number
@@ -523,6 +500,175 @@ export default function FinancialLedger() {
   const isRowLocked = (row: LedgerRow) =>
     Boolean(lockStatusMap.get(`${row.unit_id}:${row.audit_month}`)?.is_locked);
 
+  const selectedUnitObj = useMemo(
+    () =>
+      unitFilter !== 'ALL'
+        ? units.find((u) => u.id === unitFilter) ?? null
+        : null,
+    [unitFilter, units]
+  );
+
+  const selectedPropertyObj = useMemo(
+    () =>
+      propertyFilter !== 'ALL'
+        ? properties.find((p) => p.id === propertyFilter) ?? null
+        : null,
+    [propertyFilter, properties]
+  );
+
+  const selectedCategoryObj = useMemo(
+    () =>
+      categoryFilter !== 'ALL'
+        ? categories.find((c) => c.id === categoryFilter) ?? null
+        : null,
+    [categoryFilter, categories]
+  );
+
+  const isSingleUnitFiltered = unitFilter !== 'ALL';
+
+  const headerTitle = selectedUnitObj
+    ? `Financial Ledger — ${selectedUnitObj.display_code}`
+    : selectedPropertyObj
+    ? `Financial Ledger — ${selectedPropertyObj.code}`
+    : 'Financial Ledger';
+
+  const scopeMonthLabel = allMonthsMode
+    ? 'All Months'
+    : auditMonth
+    ? formatAuditMonthLabel(auditMonth)
+    : '';
+
+  const headerSubtitle = selectedUnitObj
+    ? `${selectedUnitObj.name}${scopeMonthLabel ? ` · ${scopeMonthLabel}` : ''}`
+    : selectedPropertyObj
+    ? `${selectedPropertyObj.name}${scopeMonthLabel ? ` · ${scopeMonthLabel}` : ''}`
+    : isPartner
+    ? 'Published statement transactions for your assigned units.'
+    : `Unit-level payments, utility bills, automated fees, and partner payouts${
+        scopeMonthLabel ? ` · ${scopeMonthLabel}` : ''
+      }.`;
+
+  const backHref = cameFromReports
+    ? `/reports${!allMonthsMode && auditMonth ? `?audit_month=${auditMonth}` : ''}`
+    : '/ledger';
+  const backLabel = cameFromReports
+    ? 'Back to Financial Reports'
+    : 'Back to Financial Statement';
+
+  const sortLabelMap: Record<LedgerSort, string> = {
+    '-transaction_date': 'Date (Newest)',
+    transaction_date: 'Date (Oldest)',
+    '-created_at': 'Created (Newest)',
+    created_at: 'Created (Oldest)',
+    '-amount': 'Amount (Highest)',
+    amount: 'Amount (Lowest)',
+  };
+
+  const originFilterLabelMap: Record<LedgerOrigin, string> = {
+    manual: 'Manual',
+    booking: 'Airbnb / Booking Sync',
+    rule: 'Auto Rule',
+    adjustment: 'Adjustment',
+  };
+
+  const filterChips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (selectedUnitObj) {
+    filterChips.push({
+      key: 'unit',
+      label: `Unit: ${selectedUnitObj.display_code}`,
+      onRemove: () => {
+        setUnitFilter('ALL');
+        setPage(1);
+      },
+    });
+  }
+  if (selectedPropertyObj) {
+    filterChips.push({
+      key: 'property',
+      label: `Property: ${selectedPropertyObj.code}`,
+      onRemove: () => {
+        setPropertyFilter('ALL');
+        setPage(1);
+      },
+    });
+  }
+  if (!allMonthsMode && auditMonth) {
+    filterChips.push({
+      key: 'audit_month',
+      label: `${FINANCIAL_LABELS.auditMonth}: ${formatAuditMonthShort(auditMonth)}`,
+      onRemove: () => {
+        setAllMonthsMode(true);
+        setPage(1);
+      },
+    });
+  }
+  if (selectedCategoryObj) {
+    filterChips.push({
+      key: 'category',
+      label: `Category: ${selectedCategoryObj.name}`,
+      onRemove: () => {
+        setCategoryFilter('ALL');
+        setPage(1);
+      },
+    });
+  }
+  if (originFilter !== 'ALL') {
+    filterChips.push({
+      key: 'origin',
+      label: `${FINANCIAL_LABELS.source}: ${originFilterLabelMap[originFilter]}`,
+      onRemove: () => {
+        setOriginFilter('ALL');
+        setPage(1);
+      },
+    });
+  }
+  if (channelFilter !== 'ALL') {
+    filterChips.push({
+      key: 'channel',
+      label: `${FINANCIAL_LABELS.channel}: ${formatChannelLabel(channelFilter)}`,
+      onRemove: () => {
+        setChannelFilter('ALL');
+        setPage(1);
+      },
+    });
+  }
+  if (hasDateRangeFilter) {
+    filterChips.push({
+      key: 'date_range',
+      label: `Date: ${dateFrom || '…'} to ${dateTo || '…'}`,
+      onRemove: () => {
+        setDateFrom('');
+        setDateTo('');
+      },
+    });
+  }
+  if (!isPartner && includeVoided) {
+    filterChips.push({
+      key: 'voided',
+      label: 'Including voided',
+      onRemove: () => {
+        setIncludeVoided(false);
+        setPage(1);
+      },
+    });
+  }
+  if (sort !== '-transaction_date') {
+    filterChips.push({
+      key: 'sort',
+      label: `Sort: ${sortLabelMap[sort]}`,
+      onRemove: () => {
+        setSort('-transaction_date');
+        setPage(1);
+      },
+    });
+  }
+
+  const handleClearAllChips = () => {
+    handleResetFilters();
+    setActiveTab('ALL');
+    setAllMonthsMode(true);
+  };
+
   return (
     <div className="flex flex-col flex-1 min-h-0 gap-4">
       {/* Notification Banner */}
@@ -563,26 +709,24 @@ export default function FinancialLedger() {
         </div>
       )}
 
-      {/* Header (single clean row) */}
+      {/* Header (dynamic scoped title & context-aware back link) */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Financial Ledger
+        <div className="min-w-0">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)] truncate">
+            {headerTitle}
           </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            {isPartner
-              ? 'Published statement transactions for your assigned units.'
-              : 'Unit-level payments, utility bills, automated fees, and partner payouts.'}
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+            {headerSubtitle}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Link
-            to="/ledger"
+            to={backHref}
             className="h-9 px-3.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             <ArrowLeft className="size-3.5 text-[var(--brand)]" />
-            <span>Financial Statement</span>
+            <span>{backLabel}</span>
           </Link>
 
           {canWriteFinancials && (
@@ -857,7 +1001,7 @@ export default function FinancialLedger() {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    Entry Type
+                    {FINANCIAL_LABELS.source}
                   </label>
                   <select
                     value={originFilter}
@@ -867,7 +1011,7 @@ export default function FinancialLedger() {
                     }}
                     className="w-full h-9 px-2 bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] cursor-pointer"
                   >
-                    <option value="ALL">All Types</option>
+                    <option value="ALL">All Sources</option>
                     <option value="manual">Manual</option>
                     <option value="booking">Airbnb / Booking Sync</option>
                     <option value="rule">Auto Rule</option>
@@ -877,7 +1021,7 @@ export default function FinancialLedger() {
 
                 <div>
                   <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                    Booking Channel
+                    {FINANCIAL_LABELS.channel}
                   </label>
                   <select
                     value={channelFilter}
@@ -950,25 +1094,29 @@ export default function FinancialLedger() {
         </div>
       </div>
 
-      {hasDateRangeFilter && (
-        <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] text-xs">
-          <span className="text-[var(--text-secondary)]">
-            Filtered by transaction date:{' '}
-            <strong className="font-mono text-[var(--text-primary)] tabular-nums">
-              {dateFrom || '…'} to {dateTo || '…'}
-            </strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setDateFrom('');
-              setDateTo('');
-            }}
-            className="text-[11px] font-medium text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            <X className="size-3" />
-            <span>Clear date range</span>
-          </button>
+      {/* Removable Filter Chips */}
+      {filterChips.length > 0 && (
+        <div className="shrink-0 flex flex-wrap items-center gap-1.5 text-xs">
+          {filterChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.onRemove}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] text-[11px] font-medium hover:opacity-85 transition-opacity cursor-pointer"
+            >
+              <span>{chip.label}</span>
+              <X className="size-3 shrink-0" />
+            </button>
+          ))}
+          {filterChips.length > 1 && (
+            <button
+              type="button"
+              onClick={handleClearAllChips}
+              className="px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+            >
+              Clear all
+            </button>
+          )}
         </div>
       )}
 
@@ -977,29 +1125,29 @@ export default function FinancialLedger() {
         tableKey="financial-ledger-table"
         wrapperClassName="flex-1 min-h-[340px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden flex flex-col animate-table-enter"
         bodyContainerClassName="min-h-[220px]"
-        tableClassName="min-w-[975px]"
+        tableClassName={isSingleUnitFiltered ? 'min-w-[820px]' : 'min-w-[940px]'}
         colgroup={
           <colgroup>
-            <col style={{ width: '112px' }} />
-            <col style={{ width: '190px' }} />
+            <col style={{ width: '132px' }} />
+            {!isSingleUnitFiltered && <col style={{ width: '175px' }} />}
             <col style={{ width: '185px' }} />
             <col />
             <col style={{ width: '122px' }} />
-            <col style={{ width: '128px' }} />
-            <col style={{ width: '68px' }} />
-            <col style={{ width: '150px' }} />
-            <col style={{ width: '56px' }} />
+            <col style={{ width: '108px' }} />
+            <col style={{ width: '148px' }} />
+            <col style={{ width: '52px' }} />
           </colgroup>
         }
         header={
           <tr className="text-xs font-semibold">
             <th className="py-3 px-4 whitespace-nowrap">Date</th>
-            <th className="py-3 px-4 whitespace-nowrap">Unit</th>
+            {!isSingleUnitFiltered && (
+              <th className="py-3 px-4 whitespace-nowrap">Unit</th>
+            )}
             <th className="py-3 px-4 whitespace-nowrap">Category</th>
             <th className="py-3 px-4 whitespace-nowrap">Description</th>
-            <th className="py-3 px-4 whitespace-nowrap">Added By</th>
-            <th className="py-3 px-4 whitespace-nowrap">Booking Channel</th>
-            <th className="py-3 px-4 text-right whitespace-nowrap">Qty</th>
+            <th className="py-3 px-4 whitespace-nowrap">{FINANCIAL_LABELS.source}</th>
+            <th className="py-3 px-4 whitespace-nowrap">{FINANCIAL_LABELS.channel}</th>
             <th className="py-3 px-4 text-right whitespace-nowrap">Amount</th>
             <th className="py-3 px-4" />
           </tr>
@@ -1009,25 +1157,24 @@ export default function FinancialLedger() {
             Array.from({ length: 6 }).map((_, idx) => (
               <tr key={idx} className="animate-pulse">
                 <td className="py-3.5 px-4">
-                  <div className="w-20 h-3.5 bg-[var(--bg-subtle)] rounded" />
+                  <div className="w-24 h-3.5 bg-[var(--bg-subtle)] rounded" />
                 </td>
-                <td className="py-3.5 px-4">
-                  <div className="w-32 h-3.5 bg-[var(--bg-subtle)] rounded" />
-                </td>
+                {!isSingleUnitFiltered && (
+                  <td className="py-3.5 px-4">
+                    <div className="w-32 h-3.5 bg-[var(--bg-subtle)] rounded" />
+                  </td>
+                )}
                 <td className="py-3.5 px-4">
                   <div className="w-28 h-3.5 bg-[var(--bg-subtle)] rounded" />
                 </td>
                 <td className="py-3.5 px-4">
-                  <div className="w-44 h-3.5 bg-[var(--bg-hover)] rounded" />
+                  <div className="w-56 h-3.5 bg-[var(--bg-hover)] rounded" />
                 </td>
                 <td className="py-3.5 px-4">
                   <div className="w-16 h-3.5 bg-[var(--bg-subtle)] rounded" />
                 </td>
                 <td className="py-3.5 px-4">
                   <div className="w-14 h-3.5 bg-[var(--bg-hover)] rounded" />
-                </td>
-                <td className="py-3.5 px-4 text-right">
-                  <div className="w-8 h-3.5 bg-[var(--bg-hover)] rounded ml-auto" />
                 </td>
                 <td className="py-3.5 px-4 text-right">
                   <div className="w-20 h-3.5 bg-[var(--bg-subtle)] rounded ml-auto" />
@@ -1037,7 +1184,7 @@ export default function FinancialLedger() {
             ))
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={9} className="py-16 px-6 text-center">
+              <td colSpan={isSingleUnitFiltered ? 7 : 8} className="py-16 px-6 text-center">
                 <div className="max-w-md mx-auto space-y-3">
                   <div className="size-11 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
                     <Receipt className="size-5" />
@@ -1091,7 +1238,6 @@ export default function FinancialLedger() {
             rows.map((row) => {
               const locked = isRowLocked(row);
               const isIncome = row.type === 'income';
-              const isSettlement = row.treatment === 'owner_settlement';
               const showPayoutTooltip =
                 !isPartner &&
                 row.type === 'income' &&
@@ -1101,9 +1247,14 @@ export default function FinancialLedger() {
 
               const actionItems: RowActionItem[] = [
                 {
-                  label: 'View Details',
-                  icon: <Eye className="size-3.5" />,
-                  onClick: () => setViewingRow(row),
+                  label: locked || row.is_voided ? 'View Entry' : 'Open & Edit',
+                  icon:
+                    locked || row.is_voided ? (
+                      <Eye className="size-3.5" />
+                    ) : (
+                      <Edit2 className="size-3.5" />
+                    ),
+                  onClick: () => setSelectedRow(row),
                 },
               ];
 
@@ -1126,16 +1277,6 @@ export default function FinancialLedger() {
                 }
 
                 actionItems.push({
-                  label: 'Edit Entry',
-                  icon: <Edit2 className="size-3.5" />,
-                  disabled: locked || row.is_voided,
-                  disabledTitle: row.is_voided
-                    ? 'Voided entries cannot be edited'
-                    : 'Locked month — post an adjustment instead',
-                  onClick: () => handleOpenEdit(row),
-                });
-
-                actionItems.push({
                   label: 'Void Entry',
                   icon: <Ban className="size-3.5" />,
                   tone: 'danger',
@@ -1150,44 +1291,45 @@ export default function FinancialLedger() {
               return (
                 <tr
                   key={row.id}
-                  onClick={() => setViewingRow(row)}
+                  onClick={() => setSelectedRow(row)}
                   className={`transition-colors cursor-pointer ${
                     row.is_voided
                       ? 'bg-[var(--bg-subtle)]/40 opacity-60 hover:bg-[var(--bg-hover)]/60'
                       : 'hover:bg-[var(--bg-hover)]'
                   }`}
                 >
-                  <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                  <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap align-top">
                     <span className="text-[var(--text-primary)] block">
                       {row.transaction_date}
                     </span>
-                    <span className="text-[11px] text-[var(--text-muted)] block">
-                      {row.audit_month.slice(0, 7)}
+                    <span className="text-[11px] text-[var(--text-muted)] font-sans block mt-0.5">
+                      {formatAuditMonthSubline(row.audit_month)}
                     </span>
                   </td>
 
-                  <td className="py-3 px-4">
-                    <span className="font-mono font-medium text-[var(--brand-nav-text)] block truncate">
-                      {row.unit?.display_code || `Unit #${row.unit_id}`}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-secondary)] block truncate">
-                      {row.unit?.name || ''}
-                    </span>
-                  </td>
+                  {!isSingleUnitFiltered && (
+                    <td className="py-3 px-4 align-top">
+                      <span className="font-mono font-medium text-[var(--brand-nav-text)] block whitespace-nowrap">
+                        {row.unit?.display_code || `Unit #${row.unit_id}`}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-secondary)] block truncate">
+                        {row.unit?.name || ''}
+                      </span>
+                    </td>
+                  )}
 
-                  <td className="py-3 px-4">
-                    <span className="font-medium text-[var(--text-primary)] block truncate">
+                  <td className="py-3 px-4 align-top">
+                    <span className="font-medium text-[var(--text-primary)] block">
                       {row.category?.name || `Category #${row.category_id}`}
                     </span>
-                    <span className="text-[11px] text-[var(--text-muted)] block truncate">
-                      {isIncome ? 'Money In' : 'Money Out'} ·{' '}
-                      {isSettlement ? 'Partner Payout' : 'Operating'}
+                    <span className="text-[11px] text-[var(--text-muted)] block mt-0.5">
+                      {formatEntryTypeLabel(row.type, row.treatment)}
                       {isCapRow ? ' · Cap credit' : ''}
                     </span>
                   </td>
 
-                  <td className="py-3 px-4">
-                    <span className="text-[var(--text-primary)] block truncate">
+                  <td className="py-3 px-4 align-top min-w-[220px]">
+                    <span className="text-[var(--text-primary)] block leading-snug break-words">
                       {row.description || '—'}
                     </span>
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5">
@@ -1198,7 +1340,9 @@ export default function FinancialLedger() {
                           className="text-[var(--warn-text)] font-medium hover:underline inline-flex items-center gap-0.5"
                           title={`Open ${formatAuditMonthLabel(row.adjusts_audit_month)} statement`}
                         >
-                          <span>Adjusts {row.adjusts_audit_month.slice(0, 7)}</span>
+                          <span>
+                            Adjusts {formatAuditMonthShort(row.adjusts_audit_month)}
+                          </span>
                           <ExternalLink className="size-2.5" />
                         </Link>
                       )}
@@ -1229,9 +1373,9 @@ export default function FinancialLedger() {
                     </div>
                   </td>
 
-                  <td className="py-3 px-4 whitespace-nowrap text-[var(--text-secondary)]">
+                  <td className="py-3 px-4 whitespace-nowrap text-[var(--text-secondary)] align-top">
                     <div className="flex items-center gap-1.5">
-                      <span>{formatAddedByLabel(row)}</span>
+                      <span>{formatSourceLabel(row)}</span>
                       {row.is_overridden && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--warn-wash)] border border-[var(--warn-border)] text-[var(--warn-text)] leading-none">
                           edited
@@ -1240,15 +1384,11 @@ export default function FinancialLedger() {
                     </div>
                   </td>
 
-                  <td className="py-3 px-4 whitespace-nowrap text-[var(--text-secondary)]">
+                  <td className="py-3 px-4 whitespace-nowrap text-[var(--text-secondary)] align-top">
                     {formatChannelLabel(row.channel)}
                   </td>
 
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                    {row.quantity}
-                  </td>
-
-                  <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                  <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap align-top">
                     <div className="inline-flex items-center justify-end gap-1.5">
                       <span
                         className={`font-semibold ${
@@ -1335,8 +1475,8 @@ export default function FinancialLedger() {
                       )}
                     </div>
 
-                    {(row.origin === 'rule' || row.quantity !== 1) && (
-                      <span className="block text-[10.5px] text-[var(--text-muted)] tabular-nums">
+                    {row.quantity > 1 && (
+                      <span className="block text-[10.5px] text-[var(--text-muted)] tabular-nums mt-0.5">
                         {formatPHP(row.unit_amount)} × {row.quantity}
                       </span>
                     )}
@@ -1427,14 +1567,22 @@ export default function FinancialLedger() {
         }}
       />
 
-      <LedgerDetailModal
-        row={viewingRow}
-        onClose={() => setViewingRow(null)}
+      <LedgerEntryDrawer
+        key={selectedRow ? `drawer-${selectedRow.id}-${selectedRow.amount}` : 'drawer-closed'}
+        row={selectedRow}
+        onClose={() => setSelectedRow(null)}
         canWrite={canWriteFinancials}
-        isLocked={viewingRow ? isRowLocked(viewingRow) : false}
+        isLocked={selectedRow ? isRowLocked(selectedRow) : false}
         isPartner={isPartner}
-        onEdit={handleOpenEdit}
-        onVoid={(row) => setVoidingRow(row)}
+        onSave={async (id, payload) => {
+          await updateMutation.mutateAsync({ id, payload });
+        }}
+        onVoid={async (id, reason) => {
+          await voidMutation.mutateAsync({ id, reason });
+        }}
+        onPostAdjustment={(unitId, lockedMonth) =>
+          handleOpenAdjustment(unitId, lockedMonth)
+        }
         onInspectBooking={(bookingId) => void handleInspectBooking(bookingId)}
       />
 

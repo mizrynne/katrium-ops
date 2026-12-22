@@ -1,10 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, isOfflineDemoMode } from '@/lib/axios';
 import { DEMO_USER, useAuthStore, type User } from '@/stores/use-auth-store';
+import { KmSplashScreen } from './km-splash-screen';
 
 export function AuthInitializer({ children }: { children: ReactNode }) {
     const { token, setUser, logout } = useAuthStore();
     const [isInitializing, setIsInitializing] = useState(true);
+    const [showSplash, setShowSplash] = useState(true);
+
+    const handleSplashComplete = useCallback(() => {
+        setShowSplash(false);
+    }, []);
 
     useEffect(() => {
         const restoreSession = async () => {
@@ -32,11 +38,15 @@ export function AuthInitializer({ children }: { children: ReactNode }) {
         restoreSession();
     }, [token, setUser, logout]);
 
-    if (isInitializing) {
-        return (
-            <div />
-        );
-    }
-
-    return <>{children}</>;
+    return (
+        <>
+            {!isInitializing && children}
+            {showSplash && (
+                <KmSplashScreen
+                    isReady={!isInitializing}
+                    onComplete={handleSplashComplete}
+                />
+            )}
+        </>
+    );
 }

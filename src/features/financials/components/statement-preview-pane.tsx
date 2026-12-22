@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,9 +17,24 @@ import {
   Loader2,
   Info,
   FileBarChart2,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { RowActionMenu, type RowActionItem } from '@/components/ui/row-action-menu';
-import { formatAuditMonthLabel, formatPHP } from '../ledger-types';
+import {
+  formatAuditMonthLabel,
+  formatPHP,
+  type LedgerRow,
+  type StoreLedgerBody,
+  type UpdateLedgerBody,
+} from '../ledger-types';
+import type { TransactionCategory } from '../types';
+import {
+  createLedgerEntry,
+  listLedger,
+  updateLedgerEntry,
+  voidLedgerEntry,
+} from '../ledger-api';
 import { getStatement, getStatementPdfUrl } from '../statement-api';
 import {
   extractStatementApiError,
@@ -27,17 +42,18 @@ import {
   type StatementChangedCurrent,
   type StatementDetail,
 } from '../statement-types';
+import { FINANCIAL_LABELS } from '../terminology';
+import {
+  InlineLedgerRowEditor,
+  InlineMissingBillForm,
+} from './statement-inline-editors';
 
 interface StatementPreviewPaneProps {
   statementId: number | null;
+  categories: TransactionCategory[];
   canManageFinancials: boolean;
   canApproveFinancials: boolean;
   isPartner: boolean;
-  onEnterMissingCategory: (
-    unitId: number,
-    auditMonth: string,
-    categoryId: number
-  ) => void;
   onPostAdjustment: (unitId: number, lockedAuditMonth: string) => void;
   onApproveStatement: (
     statementId: number,
@@ -46,6 +62,7 @@ interface StatementPreviewPaneProps {
   onRequestReopen: (statement: Statement) => void;
   onSendToOwner: (statement: StatementDetail) => void;
   onRetrySend: (auditMonth: string, partnerId?: number) => Promise<void>;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
 function openExternalUrlSafely(url: string, filename?: string): void {
@@ -63,15 +80,16 @@ function openExternalUrlSafely(url: string, filename?: string): void {
 
 export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
   statementId,
+  categories,
   canManageFinancials,
   canApproveFinancials,
   isPartner,
-  onEnterMissingCategory,
   onPostAdjustment,
   onApproveStatement,
   onRequestReopen,
   onSendToOwner,
   onRetrySend,
+  onNotify,
 }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -87,6 +105,23 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
     url: string;
     filename: string;
   } | null>(null);
+
+  // Inline missing-bill & accordion line expansion state
+  const [enteringMissingCatId, setEnteringMissingCatId] = useState<
+    number | null
+  >(null);
+  const [expandedLineKeys, setExpandedLineKeys] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleLineKey = (key: string) => {
+    setExpandedLineKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const {
     data: response,
@@ -106,6 +141,69 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
     },
   });
 
+  const detail = response?.data ?? null;
+  const monthSlug = detail?.audit_month.slice(0, 7) ?? '';
+
+  // Load underlying unit-month ledger rows so statement lines expand inline
+  const { data: unitLedgerData } = useQuery({
+    queryKey: ['ledger', 'statement-preview', detail?.unit_id, monthSlug],
+    queryFn: () =>
+      listLedger({
+        unit_id: detail!.unit_id,
+        audit_month: monthSlug,
+        per_page: 200,
+      }),
+    enabled: Boolean(detail?.unit_id && monthSlug),
+  });
+
+  const unitLedgerRows: LedgerRow[] = useMemo(
+    () => (unitLedgerData?.data ?? []).filter((r) => !r.is_voided),
+    [unitLedgerData?.data]
+  );
+
+  const categoryById = useMemo(() => {
+    const map = new Map<number, TransactionCategory>();
+    for (const c of categories) map.set(c.id, c);
+    return map;
+  }, [categories]);
+
+  const invalidateAllFinancials = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['statements'] }),
+      queryClient.invalidateQueries({ queryKey: ['statement'] }),
+      queryClient.invalidateQueries({ queryKey: ['ledger'] }),
+      queryClient.invalidateQueries({ queryKey: ['financial-summary'] }),
+    ]);
+  };
+
+  const handleSaveMissingBill = async (
+    payload: StoreLedgerBody,
+    categoryName: string
+  ) => {
+    const res = await createLedgerEntry(payload);
+    setEnteringMissingCatId(null);
+    await invalidateAllFinancials();
+    onNotify?.(
+      'success',
+      `Saved ${categoryName} (${formatPHP(res.data.amount)}). Statement totals updated.`
+    );
+  };
+
+  const handleSaveLedgerRow = async (id: number, payload: UpdateLedgerBody) => {
+    const res = await updateLedgerEntry(id, payload);
+    await invalidateAllFinancials();
+    onNotify?.(
+      'success',
+      `Updated ${res.data.category?.name ?? 'entry'} (${formatPHP(res.data.amount)}). Statement totals updated.`
+    );
+  };
+
+  const handleVoidLedgerRow = async (id: number, reason?: string) => {
+    await voidLedgerEntry(id, reason);
+    await invalidateAllFinancials();
+    onNotify?.('success', 'Entry voided. Statement totals updated.');
+  };
+
   if (statementId === null) {
     return (
       <div className="h-full flex items-center justify-center p-8 text-center">
@@ -115,15 +213,15 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
             Select a unit to preview
           </p>
           <p className="text-xs text-[var(--text-secondary)]">
-            Choose a unit from the list on the left to inspect its monthly statement breakdown, download the PDF, or approve it.
+            Choose a unit from the list on the left to inspect its monthly statement breakdown, enter missing bills, download the PDF, or approve it.
           </p>
         </div>
       </div>
     );
   }
 
-  const detail = response?.data ?? null;
   const breakdown = detail?.breakdown ?? null;
+  const bookedNights = breakdown?.nights ?? detail?.nights ?? 0;
 
   const statusLabel = detail
     ? detail.status === 'sent'
@@ -161,6 +259,72 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
     detail!.status === 'draft' &&
     detail!.month_ended &&
     !hasMissingRequired;
+
+  // Match statement line items to underlying ledger rows
+  const rowsForRentalChannel = (channel: string): LedgerRow[] =>
+    unitLedgerRows.filter((row) => {
+      if (row.treatment !== 'operating' || row.type !== 'income') return false;
+      const sl =
+        row.category?.statement_line ??
+        categoryById.get(row.category_id)?.statement_line;
+      if (sl !== 'room_revenue') return false;
+      return (row.channel || 'direct') === channel;
+    });
+
+  const rowsForOtherIncome = (label: string): LedgerRow[] =>
+    unitLedgerRows.filter((row) => {
+      if (row.treatment !== 'operating' || row.type !== 'income') return false;
+      const cat = categoryById.get(row.category_id);
+      const sl = row.category?.statement_line ?? cat?.statement_line;
+      if (sl === 'room_revenue') return false;
+      const catName = row.category?.name ?? cat?.name;
+      return catName === label;
+    });
+
+  const rowsForExpenseLine = (statementLine: string): LedgerRow[] =>
+    unitLedgerRows.filter((row) => {
+      if (row.treatment !== 'operating' || row.type !== 'expense') return false;
+      const cat = categoryById.get(row.category_id);
+      const sl =
+        row.category?.statement_line ||
+        cat?.statement_line ||
+        row.category?.slug ||
+        cat?.slug;
+      return sl === statementLine;
+    });
+
+  const rowsForSettlementLine = (line: {
+    kind: 'net_share' | 'addback' | 'credit' | 'debit';
+    label: string;
+  }): LedgerRow[] => {
+    if (line.kind === 'addback') {
+      return unitLedgerRows.filter((row) => {
+        if (row.treatment !== 'operating' || row.type !== 'expense') return false;
+        return Boolean(categoryById.get(row.category_id)?.owner_addback);
+      });
+    }
+    if (line.kind === 'credit') {
+      return unitLedgerRows.filter((row) => {
+        if (row.treatment !== 'owner_settlement' || row.type !== 'income')
+          return false;
+        const catName =
+          row.category?.name ?? categoryById.get(row.category_id)?.name;
+        const rowLabel = row.description?.trim() || catName;
+        return rowLabel === line.label;
+      });
+    }
+    if (line.kind === 'debit') {
+      return unitLedgerRows.filter((row) => {
+        if (row.treatment !== 'owner_settlement' || row.type !== 'expense')
+          return false;
+        const catName =
+          row.category?.name ?? categoryById.get(row.category_id)?.name;
+        const rowLabel = row.description?.trim() || catName;
+        return rowLabel === line.label;
+      });
+    }
+    return [];
+  };
 
   const handleApproveClick = async () => {
     if (!detail || detail.net_profit === null) return;
@@ -231,8 +395,6 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
     }
   };
 
-  const monthSlug = detail?.audit_month.slice(0, 7) ?? '';
-
   const secondaryActions: RowActionItem[] = [];
   if (detail) {
     if (canApproveFinancials && detail.status === 'draft') {
@@ -245,9 +407,9 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
         icon: <CheckCircle2 className="size-3.5" />,
         disabled: !canApproveNow || isApproving,
         disabledTitle: !detail.month_ended
-          ? 'Cannot approve before month ends'
+          ? `Cannot approve before ${FINANCIAL_LABELS.auditMonth.toLowerCase()} ends`
           : hasMissingRequired
-          ? 'Enter missing monthly entries before approving'
+          ? 'Enter missing monthly bills before approving'
           : 'Not eligible for approval',
         onClick: () => void handleApproveClick(),
       });
@@ -271,10 +433,12 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
     }
 
     secondaryActions.push({
-      label: 'View in Ledger',
+      label: 'Open Full Ledger',
       icon: <Receipt className="size-3.5" />,
       onClick: () =>
-        navigate(`/financial-ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}`),
+        navigate(
+          `/financial-ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}&from=reports`
+        ),
     });
   }
 
@@ -309,9 +473,106 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
       ? 100 - breakdown.partner_share_percent
       : null;
 
+  const renderExpandableLine = (params: {
+    lineKey: string;
+    label: React.ReactNode;
+    amount: number;
+    amountClassName?: string;
+    subItems?: { name: string; amount: number }[];
+    matchedRows: LedgerRow[];
+    formatSigned?: boolean;
+  }) => {
+    const {
+      lineKey,
+      label,
+      amount,
+      amountClassName = 'text-[var(--text-primary)]',
+      subItems = [],
+      matchedRows,
+      formatSigned = false,
+    } = params;
+    const isExpanded = expandedLineKeys.has(lineKey);
+    const hasRows = matchedRows.length > 0;
+
+    return (
+      <div key={lineKey} className="py-1">
+        <button
+          type="button"
+          onClick={() => hasRows && toggleLineKey(lineKey)}
+          className={`w-full py-1.5 px-2 -mx-2 rounded-lg flex items-center justify-between gap-3 text-left transition-colors ${
+            hasRows
+              ? 'hover:bg-[var(--bg-hover)] cursor-pointer'
+              : 'cursor-default'
+          } ${isExpanded ? 'bg-[var(--bg-subtle)]/70' : ''}`}
+          aria-expanded={hasRows ? isExpanded : undefined}
+        >
+          <span className="flex items-center gap-1.5 min-w-0 text-[var(--text-primary)]">
+            {hasRows ? (
+              isExpanded ? (
+                <ChevronDown className="size-3.5 text-[var(--brand)] shrink-0" />
+              ) : (
+                <ChevronRight className="size-3.5 text-[var(--text-muted)] shrink-0" />
+              )
+            ) : (
+              <span className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{label}</span>
+            {hasRows && matchedRows.length > 1 && (
+              <span className="text-[10px] text-[var(--text-muted)] font-mono shrink-0">
+                ({matchedRows.length})
+              </span>
+            )}
+          </span>
+          <span
+            className={`font-mono tabular-nums shrink-0 ${amountClassName}`}
+          >
+            {formatSigned ? formatPHP(amount, true) : formatPHP(amount)}
+          </span>
+        </button>
+
+        {!isExpanded && subItems.length > 0 && (
+          <div className="ml-5 pl-3 border-l-2 border-[var(--border-subtle)] space-y-1 pb-1">
+            {subItems.map((item, i) => (
+              <div
+                key={`${item.name}-${i}`}
+                className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]"
+              >
+                <span>{item.name}</span>
+                <span className="font-mono tabular-nums">
+                  {formatPHP(item.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isExpanded && hasRows && (
+          <div className="mt-1.5 mb-2 ml-3 pl-3 border-l-2 border-[var(--brand-nav-border)] space-y-2">
+            {matchedRows.map((row) => (
+              <InlineLedgerRowEditor
+                key={`${row.id}-${row.amount}-${row.description ?? ''}-${row.transaction_date}-${row.quantity}`}
+                row={row}
+                isPeriodLocked={isLocked}
+                canWrite={canManageFinancials && !isPartner}
+                bookedNights={bookedNights}
+                onSave={handleSaveLedgerRow}
+                onVoid={handleVoidLedgerRow}
+                onCancel={
+                  matchedRows.length === 1
+                    ? () => toggleLineKey(lineKey)
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Compact Top Action Bar (max 3 controls) */}
+      {/* Compact Top Action Bar */}
       <div className="px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-3 shrink-0">
         <div className="min-w-0 flex items-center gap-2">
           <span className="font-mono text-xs font-semibold text-[var(--brand-nav-text)] whitespace-nowrap">
@@ -328,7 +589,7 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {/* 1) Download PDF (always visible) */}
+          {/* 1) Download PDF */}
           <button
             type="button"
             onClick={() => void handleDownloadPdfClick()}
@@ -350,7 +611,7 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
             </span>
           </button>
 
-          {/* 2) Send to <Owner Name> (ONLY render for non-KM-owned units with an assigned owner) */}
+          {/* 2) Send to <Owner Name> */}
           {showSendToOwnerButton && detail?.partner?.name && (
             <button
               type="button"
@@ -378,7 +639,7 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
             </button>
           )}
 
-          {/* 3) Compact ⋮ secondary actions menu */}
+          {/* 3) Compact overflow menu */}
           {secondaryActions.length > 0 && (
             <div className="border border-[var(--border-strong)] rounded-lg bg-[var(--bg-surface)]">
               <RowActionMenu
@@ -440,7 +701,9 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-[var(--cta)] text-[var(--cta-fg)] font-medium hover:bg-[var(--cta-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                   >
                     <CheckCircle2 className="size-3.5" />
-                    <span>{isApproving ? 'Approving...' : 'Confirm & Approve'}</span>
+                    <span>
+                      {isApproving ? 'Approving...' : 'Confirm & Approve'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -516,7 +779,7 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
               </div>
             )}
 
-            {/* Missing Utility / Open Month Callout */}
+            {/* Missing Monthly Bill Inline Entry / Open Audit Month Callout */}
             {!isPartner &&
               detail.status === 'draft' &&
               (!detail.month_ended || hasMissingRequired) && (
@@ -526,47 +789,56 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                     <div>
                       <h3 className="font-semibold text-[var(--warn-text)]">
                         {!detail.month_ended
-                          ? 'Reporting Month Still Open'
-                          : `${missingRequired.length} Missing Monthly ${
+                          ? `${FINANCIAL_LABELS.auditMonth} Still Open`
+                          : `Missing Monthly ${
                               missingRequired.length === 1 ? 'Bill' : 'Bills'
-                            }`}
+                            } (${missingRequired.length})`}
                       </h3>
                       <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                         {!detail.month_ended
-                          ? 'Figures update live as bookings and entries arrive. Statements can be approved once the month ends.'
-                          : 'Approval requires an entry for every required monthly utility (₱0.00 counts if no bill was incurred).'}
+                          ? 'Figures update live as bookings and entries arrive. Statements can be approved once this audit month ends.'
+                          : 'Enter each required bill right below before approving (₱0.00 requires a short reason note).'}
                       </p>
                     </div>
                   </div>
 
                   {hasMissingRequired && (
                     <div className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-                      {missingRequired.map((cat) => (
-                        <div
-                          key={cat.id}
-                          className="px-3.5 py-2 flex items-center justify-between gap-3"
-                        >
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {cat.name}
-                          </span>
-                          {canManageFinancials && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onEnterMissingCategory(
-                                  detail.unit_id,
-                                  detail.audit_month,
-                                  cat.id
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <Plus className="size-3" />
-                              <span>Enter</span>
-                            </button>
-                          )}
-                        </div>
-                      ))}
+                      {missingRequired.map((cat) => {
+                        const isEnteringThis = enteringMissingCatId === cat.id;
+                        return (
+                          <div key={cat.id} className="px-3.5 py-2.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="font-medium text-[var(--text-primary)]">
+                                {cat.name}
+                              </span>
+                              {canManageFinancials && !isEnteringThis && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEnteringMissingCatId(cat.id)}
+                                  className="px-2.5 py-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="size-3" />
+                                  <span>Enter</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {isEnteringThis && canManageFinancials && (
+                              <InlineMissingBillForm
+                                unitId={detail.unit_id}
+                                auditMonth={detail.audit_month}
+                                category={cat}
+                                bookedNights={bookedNights}
+                                onSave={(payload) =>
+                                  handleSaveMissingBill(payload, cat.name)
+                                }
+                                onCancel={() => setEnteringMissingCatId(null)}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -622,11 +894,17 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
 
                 {/* Sheet Body */}
                 <div className="p-6 space-y-6">
+                  {unitLedgerRows.length > 0 && !isPartner && (
+                    <p className="text-[11px] text-[var(--text-muted)] -mt-2">
+                      Click any line item below to view or edit its underlying transactions in place.
+                    </p>
+                  )}
+
                   {/* Income */}
                   <section>
                     <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                        Income
+                        {FINANCIAL_LABELS.moneyIn}
                       </h3>
                       <span className="font-mono font-semibold text-[var(--sage-text)] tabular-nums">
                         {formatPHP(breakdown.gross_income)}
@@ -634,34 +912,28 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                     </div>
 
                     <div className="divide-y divide-[var(--border-subtle)]/70">
-                      {breakdown.rental_lines.map((line) => (
-                        <div
-                          key={line.channel}
-                          className="py-2.5 flex items-center justify-between gap-3"
-                        >
-                          <span className="text-[var(--text-primary)]">
-                            Room Revenue ·{' '}
-                            <span className="font-medium">{line.label}</span>
-                          </span>
-                          <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                            {formatPHP(line.amount)}
-                          </span>
-                        </div>
-                      ))}
+                      {breakdown.rental_lines.map((line) =>
+                        renderExpandableLine({
+                          lineKey: `rental:${line.channel}`,
+                          label: (
+                            <>
+                              Room Revenue ·{' '}
+                              <span className="font-medium">{line.label}</span>
+                            </>
+                          ),
+                          amount: line.amount,
+                          matchedRows: rowsForRentalChannel(line.channel),
+                        })
+                      )}
 
-                      {breakdown.other_income_lines.map((line, idx) => (
-                        <div
-                          key={`${line.label}-${idx}`}
-                          className="py-2.5 flex items-center justify-between gap-3"
-                        >
-                          <span className="text-[var(--text-primary)]">
-                            {line.label}
-                          </span>
-                          <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                            {formatPHP(line.amount)}
-                          </span>
-                        </div>
-                      ))}
+                      {breakdown.other_income_lines.map((line, idx) =>
+                        renderExpandableLine({
+                          lineKey: `other:${line.label}:${idx}`,
+                          label: line.label,
+                          amount: line.amount,
+                          matchedRows: rowsForOtherIncome(line.label),
+                        })
+                      )}
                     </div>
 
                     <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between font-semibold text-[var(--text-primary)] tabular-nums">
@@ -676,7 +948,7 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                   <section>
                     <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                        Expenses
+                        {FINANCIAL_LABELS.moneyOut}
                       </h3>
                       <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                         {formatPHP(breakdown.total_expenses)}
@@ -685,38 +957,19 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
 
                     {breakdown.expense_lines.length === 0 ? (
                       <div className="py-4 text-[var(--text-muted)] text-center">
-                        No operating expenses recorded for this month.
+                        No operating expenses recorded for this audit month.
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--border-subtle)]/70">
-                        {breakdown.expense_lines.map((line) => (
-                          <div key={line.statement_line} className="py-2.5 space-y-1.5">
-                            <div className="flex items-center justify-between gap-3">
-                              <span className="text-[var(--text-primary)]">
-                                {line.label}
-                              </span>
-                              <span className="font-mono tabular-nums text-[var(--text-primary)] shrink-0">
-                                {formatPHP(line.amount)}
-                              </span>
-                            </div>
-
-                            {line.items.length > 0 && (
-                              <div className="pl-3 border-l-2 border-[var(--border-subtle)] space-y-1">
-                                {line.items.map((item, i) => (
-                                  <div
-                                    key={`${item.name}-${i}`}
-                                    className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]"
-                                  >
-                                    <span>{item.name}</span>
-                                    <span className="font-mono tabular-nums">
-                                      {formatPHP(item.amount)}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                        {breakdown.expense_lines.map((line) =>
+                          renderExpandableLine({
+                            lineKey: `expense:${line.statement_line}`,
+                            label: line.label,
+                            amount: line.amount,
+                            subItems: line.items,
+                            matchedRows: rowsForExpenseLine(line.statement_line),
+                          })
+                        )}
                       </div>
                     )}
 
@@ -772,7 +1025,9 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                         <div className="flex items-center justify-between text-[var(--text-secondary)]">
                           <span>
                             KM Share
-                            {kmSharePercent !== null ? ` (${kmSharePercent}%)` : ''}
+                            {kmSharePercent !== null
+                              ? ` (${kmSharePercent}%)`
+                              : ''}
                           </span>
                           <span className="font-mono">
                             {formatPHP(breakdown.km_share)}
@@ -788,31 +1043,24 @@ export const StatementPreviewPane: React.FC<StatementPreviewPaneProps> = ({
                       {extraSettlementLines.length > 0 && (
                         <div>
                           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] pb-2 border-b border-[var(--border-subtle)]">
-                            Owner Add-Backs &amp; Settlement Items
+                            {FINANCIAL_LABELS.partnerPayout} Adjustments &amp; Add-Backs
                           </h3>
                           <div className="divide-y divide-[var(--border-subtle)]/70">
-                            {extraSettlementLines.map((line, idx) => (
-                              <div
-                                key={`${line.kind}-${idx}`}
-                                className="py-2.5 flex items-center justify-between gap-3"
-                              >
-                                <span className="text-[var(--text-primary)]">
-                                  {line.label}
-                                </span>
-                                <span
-                                  className={`font-mono ${
-                                    line.kind === 'debit' || line.amount < 0
-                                      ? 'text-[var(--danger-text)]'
-                                      : 'text-[var(--sage-text)]'
-                                  }`}
-                                >
-                                  {line.kind === 'addback' ||
-                                  line.kind === 'credit'
-                                    ? formatPHP(line.amount, true)
-                                    : formatPHP(line.amount)}
-                                </span>
-                              </div>
-                            ))}
+                            {extraSettlementLines.map((line, idx) =>
+                              renderExpandableLine({
+                                lineKey: `settlement:${line.kind}:${line.label}:${idx}`,
+                                label: line.label,
+                                amount: line.amount,
+                                amountClassName:
+                                  line.kind === 'debit' || line.amount < 0
+                                    ? 'text-[var(--danger-text)]'
+                                    : 'text-[var(--sage-text)]',
+                                formatSigned:
+                                  line.kind === 'addback' ||
+                                  line.kind === 'credit',
+                                matchedRows: rowsForSettlementLine(line),
+                              })
+                            )}
                           </div>
                         </div>
                       )}

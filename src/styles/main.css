@@ -254,3 +254,142 @@
   background-color: var(--bg-surface) !important;
   color: var(--text-primary) !important;
 }
+
+/* KM Staycations logo assembly loading screen animations */
+@keyframes km-shimmer-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.7;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(180%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes km-piece-k-stem {
+  0% {
+    opacity: 0;
+    transform: translate(-110px, 210px) rotate(-14deg) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes km-piece-k-arm {
+  0% {
+    opacity: 0;
+    transform: translate(75px, 190px) rotate(14deg) scale(0.88);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes km-piece-head {
+  0% {
+    opacity: 0;
+    transform: translate(-24px, 240px) scale(0.68);
+  }
+  58% {
+    opacity: 1;
+    transform: translate(0px, -22px) scale(1.06);
+  }
+  80% {
+    transform: translate(0px, 6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+
+@keyframes km-piece-heart-m {
+  0% {
+    opacity: 0;
+    transform: translate(125px, 200px) rotate(12deg) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes km-logo-joy-hop {
+  0% {
+    transform: translateY(0px) scale(1);
+  }
+  38% {
+    transform: translateY(-10px) scale(1.035);
+  }
+  70% {
+    transform: translateY(2px) scale(0.99);
+  }
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+}
+
+.km-shimmer {
+  animation: km-shimmer-sweep 0.82s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.km-piece-stem {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: km-piece-k-stem 0.92s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both;
+}
+
+.km-piece-arm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: km-piece-k-arm 0.92s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+}
+
+.km-piece-head {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: km-piece-head 0.96s cubic-bezier(0.22, 1, 0.36, 1) 0.23s both;
+}
+
+.km-piece-heart {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: km-piece-heart-m 0.92s cubic-bezier(0.16, 1, 0.3, 1) 0.11s both;
+}
+
+.km-joy-hop {
+  animation: km-logo-joy-hop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .km-shimmer,
+  .km-piece-stem,
+  .km-piece-arm,
+  .km-piece-head,
+  .km-piece-heart,
+  .km-joy-hop {
+    animation: none !important;
+    transition: opacity 0.2s ease !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -484,7 +484,7 @@ export const StatementDetailDrawer: React.FC<StatementDetailDrawerProps> = ({
                         }`}
                       >
                         {!detail.month_ended
-                          ? 'Reporting Month Still Open'
+                          ? 'Audit Month Still Open'
                           : hasMissingRequired
                           ? `${missingRequired.length} Required Monthly ${
                               missingRequired.length === 1 ? 'Entry' : 'Entries'
@@ -493,7 +493,7 @@ export const StatementDetailDrawer: React.FC<StatementDetailDrawerProps> = ({
                       </h3>
                       <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                         {!detail.month_ended
-                          ? 'Statements cannot be approved until the reporting month has ended.'
+                          ? 'Statements cannot be approved until the audit month has ended.'
                           : hasMissingRequired
                           ? 'Approval is blocked until every required utility category has a row (₱0.00 counts).'
                           : 'All required monthly entries are present and figures are ready to freeze.'}
@@ -786,7 +786,7 @@ export const StatementDetailDrawer: React.FC<StatementDetailDrawerProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {detail && (
               <Link
-                to={`/financial-ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}`}
+                to={`/financial-ledger?unit_id=${detail.unit_id}&audit_month=${monthSlug}&from=reports`}
                 onClick={onClose}
                 className="px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >

@@ -412,11 +412,10 @@ export default function BookingCalendar() {
               className="h-9 px-2.5 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden cursor-pointer"
             >
               <option value="all">All Channels</option>
-              <option value="direct">Direct Bookings</option>
+              <option value="direct">Ktrium</option>
               <option value="airbnb">Airbnb</option>
               <option value="booking">Booking.com</option>
               <option value="agoda">Agoda</option>
-              <option value="expedia">Expedia</option>
               <option value="block">Beds24 Blocks</option>
             </select>
           </div>

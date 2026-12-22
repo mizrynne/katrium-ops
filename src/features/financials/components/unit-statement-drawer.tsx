@@ -512,7 +512,7 @@ export const UnitStatementDrawer: React.FC<UnitStatementDrawerProps> = ({
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <Link
-            to={`/financial-ledger?unit_id=${summary.unit.id}&audit_month=${monthSlug}`}
+            to={`/financial-ledger?unit_id=${summary.unit.id}&audit_month=${monthSlug}&from=reports`}
             onClick={onClose}
             className="px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >

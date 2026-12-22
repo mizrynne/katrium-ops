@@ -225,11 +225,10 @@ export const STATEMENT_STATUS_LABELS: Record<Exclude<StatementStatus, null>, str
 };
 
 export const LEDGER_CHANNEL_OPTIONS = [
-  { value: 'direct', label: 'Direct' },
+  { value: 'direct', label: 'Ktrium' },
   { value: 'airbnb', label: 'Airbnb' },
   { value: 'booking', label: 'Booking.com' },
   { value: 'agoda', label: 'Agoda' },
-  { value: 'expedia', label: 'Expedia' },
 ] as const;
 
 export function formatPHP(amount: number | null | undefined, showPlus = false): string {

@@ -659,11 +659,10 @@ function BookingFormDialog({
                 onChange={(e) => setOtaSource(e.target.value as OtaSource)}
                 className="w-full px-2.5 py-1.5 border border-[var(--border-strong)] rounded-md text-xs bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden"
               >
-                <option value="direct">Direct</option>
+                <option value="direct">Ktrium</option>
                 <option value="airbnb">Airbnb</option>
                 <option value="booking">Booking.com</option>
                 <option value="agoda">Agoda</option>
-                <option value="expedia">Expedia</option>
                 <option value="block">Beds24 Block</option>
               </select>
             </div>

@@ -158,7 +158,7 @@ export const BulkLedgerModal: React.FC<BulkLedgerModalProps> = ({
     setError(null);
 
     if (!unitId || !categoryId || !auditMonth) {
-      setError('Unit, category, and reporting month defaults are required.');
+      setError('Unit, category, and audit month defaults are required.');
       return;
     }
 

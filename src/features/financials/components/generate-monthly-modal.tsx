@@ -73,7 +73,7 @@ export const GenerateMonthlyModal: React.FC<GenerateMonthlyModalProps> = ({
     setResult(null);
 
     if (!auditMonth) {
-      setError('Select a reporting month.');
+      setError('Select an audit month.');
       return;
     }
 

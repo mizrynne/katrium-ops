@@ -414,7 +414,7 @@ export function BookingCalendarGantt({
         <div className="flex flex-wrap items-center gap-3.5 text-xs text-[var(--text-secondary)]">
           <div className="flex items-center gap-1.5">
             <span className={`size-2.5 rounded-xs ${getOtaConfig('direct').legendDot} inline-block`} />
-            <span>Direct</span>
+            <span>Ktrium</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className={`size-2.5 rounded-xs ${getOtaConfig('airbnb').legendDot} inline-block`} />
@@ -658,7 +658,7 @@ export function BookingCalendarGantt({
                                   : ''
                               }`}
                               title={`${
-                                isBlock ? 'Blocked' : b.guest?.full_name || 'Direct Booking'
+                                isBlock ? 'Blocked' : b.guest?.full_name || 'Ktrium'
                               } (${b.check_in.slice(0, 10)} to ${b.check_out.slice(0, 10)}) · ${ota.label}`}
                             >
                               {isDraggableDirect && !pos.startsBeforeMonth && (

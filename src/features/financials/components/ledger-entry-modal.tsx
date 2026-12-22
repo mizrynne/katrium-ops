@@ -261,7 +261,7 @@ export const LedgerEntryModal: React.FC<LedgerEntryModalProps> = ({
       }
       if (!auditMonth || normalizeAuditMonth(auditMonth) <= normalizeAuditMonth(adjustsAuditMonth)) {
         setError(
-          `Reporting month (${auditMonth || 'unset'}) must be later than the adjusted month (${adjustsAuditMonth}).`
+          `Audit Month (${auditMonth || 'unset'}) must be later than the adjusted month (${adjustsAuditMonth}).`
         );
         setFieldErrors({
           audit_month: ['Adjustment audit_month must be a later open month.'],
@@ -338,7 +338,7 @@ export const LedgerEntryModal: React.FC<LedgerEntryModalProps> = ({
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {isAdjustment
-                  ? 'Adjustments record late or negative corrections inside a later open reporting month.'
+                  ? 'Adjustments record late or negative corrections inside a later open audit month.'
                   : 'Line totals are computed in exact centavos on save.'}
               </p>
             </div>
@@ -479,8 +479,13 @@ export const LedgerEntryModal: React.FC<LedgerEntryModalProps> = ({
                   >
                     {activeCategories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} ({c.type === 'income' ? 'Income' : 'Expense'} ·{' '}
-                        {c.treatment === 'owner_settlement' ? 'Settlement' : 'Operating'})
+                        {c.name} (
+                        {c.treatment === 'owner_settlement'
+                          ? 'Partner Payout'
+                          : c.type === 'income'
+                          ? 'Money In'
+                          : 'Money Out'}
+                        )
                       </option>
                     ))}
                   </select>
@@ -614,9 +619,9 @@ export const LedgerEntryModal: React.FC<LedgerEntryModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-[var(--text-primary)] mb-1 flex items-center justify-between">
-                <span>Reporting Month</span>
+                <span>Audit Month</span>
                 <span className="text-[11px] text-[var(--text-muted)] font-normal">
-                  {isAdjustment ? 'Must be open & later' : 'audit_month'}
+                  {isAdjustment ? 'Must be open & later' : 'Month applied'}
                 </span>
               </label>
               <input

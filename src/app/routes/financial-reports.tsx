@@ -47,6 +47,7 @@ import {
   type StoreLedgerBody,
   type UpdateLedgerBody,
 } from '@/features/financials/ledger-types';
+import { formatAuditMonthShort } from '@/features/financials/terminology';
 import {
   extractStatementApiError,
   type ApproveBatchResponse,
@@ -258,14 +259,9 @@ export default function FinancialReports() {
     enabled: !isPartner && auditMonth !== currentOpenMonth,
   });
 
-  const activeAlertMonth =
-    (viewedMonthAdjustmentsData?.data?.length ?? 0) > 0
-      ? auditMonth
-      : currentOpenMonth;
-  const activeAdjustments =
-    (viewedMonthAdjustmentsData?.data?.length ?? 0) > 0
-      ? viewedMonthAdjustmentsData?.data ?? []
-      : openMonthAdjustmentsData?.data ?? [];
+  const viewedMonthAdjustments = viewedMonthAdjustmentsData?.data ?? [];
+  const otherMonthAdjustments =
+    auditMonth !== currentOpenMonth ? openMonthAdjustmentsData?.data ?? [] : [];
 
   // Eliminate sub-units from the unit list (sub-unit activity rolls up to parent)
   const visibleStatements: Statement[] = useMemo(() => {
@@ -436,21 +432,6 @@ export default function FinancialReports() {
   });
 
   // ---- Handlers ------------------------------------------------------------
-  const handleEnterMissingCategory = (
-    unitId: number,
-    targetAuditMonth: string,
-    categoryId: number
-  ) => {
-    const ym = targetAuditMonth.slice(0, 7);
-    setEntryPreset({
-      unit_id: unitId,
-      category_id: categoryId,
-      audit_month: ym,
-      transaction_date: `${ym}-28`,
-    });
-    setIsEntryModalOpen(true);
-  };
-
   const handlePostAdjustment = (unitId: number, lockedAuditMonth: string) => {
     setEntryPreset({
       unit_id: unitId,
@@ -619,19 +600,19 @@ export default function FinancialReports() {
         </div>
       )}
 
-      {/* Compact Pending-Adjustment Banner */}
-      {!isPartner && activeAdjustments.length > 0 && (
+      {/* Active-Month Pending-Adjustment Banner (only when viewing the affected month) */}
+      {!isPartner && viewedMonthAdjustments.length > 0 && (
         <div className="shrink-0 px-3.5 py-2.5 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-wash)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
           <div className="flex items-center gap-2.5 text-[var(--warn-text)] min-w-0">
             <History className="size-4 shrink-0" />
             <div className="min-w-0 truncate">
               <span className="font-semibold">
-                {activeAdjustments.length} post-approval adjustment
-                {activeAdjustments.length === 1 ? '' : 's'} queued in{' '}
-                {formatAuditMonthLabel(activeAlertMonth)}
+                {viewedMonthAdjustments.length} post-approval adjustment
+                {viewedMonthAdjustments.length === 1 ? '' : 's'} queued in{' '}
+                {formatAuditMonthLabel(auditMonth)}
               </span>
               <span className="hidden md:inline text-[11px] opacity-90 ml-2">
-                {activeAdjustments
+                {viewedMonthAdjustments
                   .slice(0, 2)
                   .map(
                     (a) =>
@@ -645,7 +626,7 @@ export default function FinancialReports() {
           </div>
 
           <Link
-            to={`/financial-ledger?origin=adjustment&audit_month=${activeAlertMonth}`}
+            to={`/financial-ledger?origin=adjustment&audit_month=${auditMonth}&from=reports`}
             className="px-3 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--warn-border)] text-[var(--text-primary)] font-medium hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto"
           >
             <span>Review Adjustments</span>
@@ -661,6 +642,24 @@ export default function FinancialReports() {
         </h1>
 
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+          {/* Compact Cross-Month Adjustment Indicator (does not compete above title) */}
+          {!isPartner &&
+            viewedMonthAdjustments.length === 0 &&
+            otherMonthAdjustments.length > 0 && (
+              <Link
+                to={`/financial-ledger?origin=adjustment&audit_month=${currentOpenMonth}&from=reports`}
+                title={`${otherMonthAdjustments.length} post-approval adjustment${
+                  otherMonthAdjustments.length === 1 ? '' : 's'
+                } queued in ${formatAuditMonthLabel(currentOpenMonth)}`}
+                className="h-9 px-2.5 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-wash)] text-[var(--warn-text)] text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+              >
+                <History className="size-3.5 shrink-0" />
+                <span>
+                  {otherMonthAdjustments.length} adj in{' '}
+                  {formatAuditMonthShort(currentOpenMonth)}
+                </span>
+              </Link>
+            )}
           {/* Month Stepper */}
           <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg h-9 px-1 gap-0.5 shadow-2xs">
             <button
@@ -899,7 +898,7 @@ export default function FinancialReports() {
                     {isPartner
                       ? 'Published statements appear here once they are ready or sent.'
                       : auditMonth >= currentOpenMonth
-                      ? 'This reporting month is still open. Statements can be generated once the month ends.'
+                      ? 'This audit month is still open. Statements can be generated once the month ends.'
                       : 'Generate monthly statements once recurring rules and utility bills are entered.'}
                   </p>
                   {canManageFinancials && auditMonth < currentOpenMonth && (
@@ -1042,24 +1041,32 @@ export default function FinancialReports() {
                       </div>
                     </div>
 
-                    {/* Right-aligned single headline amount */}
+                    {/* Right-aligned single headline amount (or muted Pending bills when incomplete) */}
                     <div className="shrink-0 text-right tabular-nums pt-0.5">
-                      <span
-                        className={`font-mono text-xs font-semibold block whitespace-nowrap ${
-                          isNegativeHeadline
-                            ? 'text-[var(--danger-text)]'
-                            : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {formatPHP(headlineAmount)}
-                      </span>
-                      <span className="text-[10px] text-[var(--text-muted)] block whitespace-nowrap">
-                        {isKmOwned
-                          ? 'Net Profit'
-                          : isNegativeHeadline
-                          ? 'Balance due'
-                          : 'Remittance'}
-                      </span>
+                      {!isPartner && missingCount > 0 ? (
+                        <span className="text-[11px] font-medium text-[var(--text-muted)] block whitespace-nowrap">
+                          Pending bills
+                        </span>
+                      ) : (
+                        <>
+                          <span
+                            className={`font-mono text-xs font-semibold block whitespace-nowrap ${
+                              isNegativeHeadline
+                                ? 'text-[var(--danger-text)]'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {formatPHP(headlineAmount)}
+                          </span>
+                          <span className="text-[10px] text-[var(--text-muted)] block whitespace-nowrap">
+                            {isKmOwned
+                              ? 'Net Profit'
+                              : isNegativeHeadline
+                              ? 'Balance due'
+                              : 'Remittance'}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -1073,10 +1080,10 @@ export default function FinancialReports() {
           <StatementPreviewPane
             key={activeStatementId ?? 'empty'}
             statementId={activeStatementId}
+            categories={categories}
             canManageFinancials={canManageFinancials}
             canApproveFinancials={canApproveFinancials}
             isPartner={isPartner}
-            onEnterMissingCategory={handleEnterMissingCategory}
             onPostAdjustment={handlePostAdjustment}
             onApproveStatement={async (statementId, expectedNetProfit) => {
               const res = await approveSingleMutation.mutateAsync({
@@ -1088,6 +1095,7 @@ export default function FinancialReports() {
             onRequestReopen={(stmt) => setReopeningStatement(stmt)}
             onSendToOwner={handleSendToOwner}
             onRetrySend={handleRetrySend}
+            onNotify={showNotification}
           />
         </section>
       </div>

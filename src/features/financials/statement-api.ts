@@ -157,10 +157,9 @@ const PARTNER_NAMES: Record<number, string> = {
 
 const CHANNEL_LABELS: Record<string, string> = {
   airbnb: 'Airbnb',
-  direct: 'Direct Booking',
+  direct: 'Ktrium',
   booking: 'Booking.com',
   agoda: 'Agoda',
-  expedia: 'Expedia',
 };
 
 const STATEMENT_LINE_LABELS: Record<string, string> = {

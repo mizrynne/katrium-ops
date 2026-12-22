@@ -16,7 +16,6 @@ export type OtaSource =
   | 'airbnb'
   | 'booking'
   | 'agoda'
-  | 'expedia'
   | 'trip'
   | 'traveloka'
   | 'vrbo'
@@ -187,7 +186,7 @@ export interface OtaSourceConfig {
 
 export const OTA_CONFIG: Record<string, OtaSourceConfig> = {
   direct: {
-    label: 'Direct Booking',
+    label: 'Ktrium',
     badgeBg: 'bg-[var(--brand-nav-bg)]',
     badgeText: 'text-[var(--brand-nav-text)]',
     badgeBorder: 'border-[var(--brand-nav-border)]',
@@ -228,17 +227,6 @@ export const OTA_CONFIG: Record<string, OtaSourceConfig> = {
     barBg: 'bg-[oklch(0.944_0.020_162)] dark:bg-[oklch(0.240_0.025_162)]',
     barHoverBg: 'hover:bg-[oklch(0.908_0.036_162)] dark:hover:bg-[oklch(0.286_0.038_162)]',
     barBorder: 'border-[var(--border-subtle)] border-l-[3.5px] border-l-[oklch(0.560_0.145_162)] dark:border-l-[oklch(0.650_0.140_162)]',
-    barText: 'text-[var(--text-primary)]',
-  },
-  expedia: {
-    label: 'Expedia',
-    badgeBg: 'bg-[var(--warn-wash)]',
-    badgeText: 'text-[var(--warn-text)]',
-    badgeBorder: 'border-[var(--warn-border)]',
-    legendDot: 'bg-[oklch(0.750_0.145_82)]',
-    barBg: 'bg-[oklch(0.950_0.024_82)] dark:bg-[oklch(0.248_0.028_80)]',
-    barHoverBg: 'hover:bg-[oklch(0.916_0.042_82)] dark:hover:bg-[oklch(0.292_0.042_80)]',
-    barBorder: 'border-[var(--border-subtle)] border-l-[3.5px] border-l-[oklch(0.750_0.145_82)]',
     barText: 'text-[var(--text-primary)]',
   },
   trip: {

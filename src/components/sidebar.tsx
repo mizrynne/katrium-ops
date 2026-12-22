@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import { motion } from 'framer-motion';
 import {
     LayoutDashboard,
@@ -38,8 +38,15 @@ export function Sidebar({
     const { isSidebarOpen, toggleSidebar, theme, toggleTheme } = useUiStore();
     const { user, logout } = useAuthStore();
     const navigate = useNavigate();
+    const location = useLocation();
     const [isLogoHovered, setIsLogoHovered] = useState(false);
     const [isMenuHovered, setIsMenuHovered] = useState(false);
+
+    const isOnFinancialLedger = location.pathname === '/financial-ledger';
+    const ledgerFromReports =
+        isOnFinancialLedger &&
+        (new URLSearchParams(location.search).get('from') === 'reports' ||
+            (location.state as { from?: string } | null)?.from === 'reports');
 
     const isMobile = variant === 'mobile';
     const isExpanded = isMobile ? true : isSidebarOpen;
@@ -151,27 +158,34 @@ export function Sidebar({
             </div>
 
             <nav className="flex-1 mt-4 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Primary Navigation">
-                {filteredNavItems.map((item) => (
-                    <NavLink
-                        key={item.path}
-                        to={item.path}
-                        end={item.path === '/'}
-                        onClick={() => onNavigate?.()}
-                        className={({ isActive }) =>
-                            cn(
-                                'flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors font-medium overflow-hidden border',
-                                isActive
-                                    ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-[var(--nav-active-border)] shadow-2xs'
-                                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                            )
-                        }
-                    >
-                        <item.icon className="size-4 shrink-0 opacity-90" />
-                        {isExpanded && (
-                            <span className="text-[13px] whitespace-nowrap truncate">{item.name}</span>
-                        )}
-                    </NavLink>
-                ))}
+                {filteredNavItems.map((item) => {
+                    const forcedActive =
+                        isOnFinancialLedger &&
+                        ((ledgerFromReports && item.path === '/reports') ||
+                            (!ledgerFromReports && item.path === '/ledger'));
+
+                    return (
+                        <NavLink
+                            key={item.path}
+                            to={item.path}
+                            end={item.path === '/'}
+                            onClick={() => onNavigate?.()}
+                            className={({ isActive }) =>
+                                cn(
+                                    'flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors font-medium overflow-hidden border',
+                                    isActive || forcedActive
+                                        ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-[var(--nav-active-border)] shadow-2xs'
+                                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                                )
+                            }
+                        >
+                            <item.icon className="size-4 shrink-0 opacity-90" />
+                            {isExpanded && (
+                                <span className="text-[13px] whitespace-nowrap truncate">{item.name}</span>
+                            )}
+                        </NavLink>
+                    );
+                })}
             </nav>
 
             {isExpanded ? (
