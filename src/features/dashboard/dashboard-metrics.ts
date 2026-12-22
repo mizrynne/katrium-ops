@@ -9,7 +9,7 @@ import {
   subMonths,
 } from 'date-fns';
 import type { Booking } from '@/features/bookings/types';
-import type { Unit } from '@/features/units/types';
+import type { Property, Unit } from '@/features/units/types';
 import type {
   LedgerRow,
   SummaryTotals,
@@ -49,8 +49,26 @@ export interface UnitHealthItem {
   idleDays: number | null;
 }
 
+export interface PropertyHealthItem {
+  propertyId: number;
+  name: string;
+  code: string;
+  nightsBooked: number;
+  availableNights: number;
+  occupancyPct: number;
+  priorOccupancyPct: number;
+  deltaPct: number;
+  contributionPct: number;
+  unitCount: number;
+  activeUnitCount: number;
+  idleUnitCount: number;
+}
+
 export interface PortfolioHealthData {
   items: UnitHealthItem[];
+  properties: PropertyHealthItem[];
+  totalNightsBooked: number;
+  totalAvailableNights: number;
   averageOccupancy: number;
   priorAverageOccupancy: number;
   averageDelta: number;
@@ -89,12 +107,26 @@ export interface UpcomingStayItem {
   guestContact: string;
   unitName: string;
   stayLabel: string;
+  checkInLabel: string;
   nights: number;
   channel: string;
   bookingValue: number;
+  balanceDue: number;
   readiness: 'ready' | 'pending_payment' | 'sync_issue';
   readinessLabel: string;
   checkInIso: string;
+  to: string;
+}
+
+export interface ActiveStayBreakdownItem {
+  id: number;
+  guestName: string;
+  unitName: string;
+  stayLabel: string;
+  channel: string;
+  adults: number;
+  children: number;
+  guestCount: number;
   to: string;
 }
 
@@ -398,13 +430,27 @@ export function buildPortfolioHealth(
   units: Unit[],
   bookings: Booking[],
   activeMonth: string,
-  anchorDate: Date
+  anchorDate: Date,
+  propertiesList: Property[] = []
 ): PortfolioHealthData {
   // Only top-level active units (roll sub-unit bookings up to parent)
   const topLevelUnits = units.filter((u) => u.is_active && !u.parent_id);
   const childToParent = new Map<number, number>();
   for (const u of units) {
     if (u.parent_id) childToParent.set(u.id, u.parent_id);
+  }
+
+  const propertyLookup = new Map<number, { name: string; code: string }>();
+  for (const p of propertiesList) {
+    propertyLookup.set(p.id, { name: p.name, code: p.code });
+  }
+  for (const u of units) {
+    if (u.property && !propertyLookup.has(u.property_id)) {
+      propertyLookup.set(u.property_id, {
+        name: u.property.name,
+        code: u.property.code ?? `P${u.property_id}`,
+      });
+    }
   }
 
   const monthStart = startOfMonth(parseISO(`${activeMonth}-01`));
@@ -419,6 +465,22 @@ export function buildPortfolioHealth(
   );
 
   const billable = bookings.filter(isBillableBooking);
+
+  const propAccum = new Map<
+    number,
+    {
+      propertyId: number;
+      name: string;
+      code: string;
+      nightsCur: number;
+      nightsPrior: number;
+      capacityCur: number;
+      capacityPrior: number;
+      unitCount: number;
+      activeUnitCount: number;
+      idleUnitCount: number;
+    }
+  >();
 
   const items: UnitHealthItem[] = topLevelUnits.map((unit) => {
     const unitBookings = billable.filter((b) => {
@@ -463,6 +525,33 @@ export function buildPortfolioHealth(
       ? Math.max(0, differenceInCalendarDays(anchorDate, lastCheckOutDate))
       : null;
 
+    const status: 'active' | 'idle' = nightsCur > 0 ? 'active' : 'idle';
+
+    const meta = propertyLookup.get(unit.property_id) ?? {
+      name: `Property #${unit.property_id}`,
+      code: `P${unit.property_id}`,
+    };
+    const existing = propAccum.get(unit.property_id) ?? {
+      propertyId: unit.property_id,
+      name: meta.name,
+      code: meta.code,
+      nightsCur: 0,
+      nightsPrior: 0,
+      capacityCur: 0,
+      capacityPrior: 0,
+      unitCount: 0,
+      activeUnitCount: 0,
+      idleUnitCount: 0,
+    };
+    existing.nightsCur += nightsCur;
+    existing.nightsPrior += nightsPrior;
+    existing.capacityCur += effectiveCapacityDays;
+    existing.capacityPrior += effectivePriorDays;
+    existing.unitCount += 1;
+    if (status === 'active') existing.activeUnitCount += 1;
+    else existing.idleUnitCount += 1;
+    propAccum.set(unit.property_id, existing);
+
     return {
       unitId: unit.id,
       name: unit.name,
@@ -472,7 +561,7 @@ export function buildPortfolioHealth(
       deltaPct: occupancyPct - priorOccupancyPct,
       nightsBooked: nightsCur,
       availableNights: effectiveCapacityDays,
-      status: nightsCur > 0 ? 'active' : 'idle',
+      status,
       lastCheckOut: lastCheckOutDate
         ? format(lastCheckOutDate, 'MMM d')
         : null,
@@ -481,6 +570,52 @@ export function buildPortfolioHealth(
   });
 
   items.sort((a, b) => b.occupancyPct - a.occupancyPct);
+
+  const totalNightsBooked = items.reduce((acc, i) => acc + i.nightsBooked, 0);
+  const totalAvailableNights = items.reduce((acc, i) => acc + i.availableNights, 0);
+
+  const properties: PropertyHealthItem[] = Array.from(propAccum.values())
+    .map((p) => {
+      const occupancyPct =
+        p.capacityCur > 0
+          ? Math.min(100, Math.round((p.nightsCur / p.capacityCur) * 100))
+          : 0;
+      const priorOccupancyPct =
+        p.capacityPrior > 0
+          ? Math.min(100, Math.round((p.nightsPrior / p.capacityPrior) * 100))
+          : 0;
+      const contributionPct =
+        totalNightsBooked > 0
+          ? Math.round((p.nightsCur / totalNightsBooked) * 100)
+          : 0;
+
+      return {
+        propertyId: p.propertyId,
+        name: p.name,
+        code: p.code,
+        nightsBooked: p.nightsCur,
+        availableNights: p.capacityCur,
+        occupancyPct,
+        priorOccupancyPct,
+        deltaPct: occupancyPct - priorOccupancyPct,
+        contributionPct,
+        unitCount: p.unitCount,
+        activeUnitCount: p.activeUnitCount,
+        idleUnitCount: p.idleUnitCount,
+      };
+    })
+    .sort((a, b) => b.nightsBooked - a.nightsBooked || b.occupancyPct - a.occupancyPct);
+
+  // Normalize rounding drift across contributing properties so percentages sum to 100
+  if (totalNightsBooked > 0 && properties.length > 0) {
+    const sum = properties.reduce((acc, p) => acc + p.contributionPct, 0);
+    if (sum !== 100) {
+      properties[0].contributionPct = Math.max(
+        0,
+        properties[0].contributionPct + (100 - sum)
+      );
+    }
+  }
 
   const avg =
     items.length > 0
@@ -498,6 +633,9 @@ export function buildPortfolioHealth(
 
   return {
     items,
+    properties,
+    totalNightsBooked,
+    totalAvailableNights,
     averageOccupancy: avg,
     priorAverageOccupancy: priorAvg,
     averageDelta: avg - priorAvg,
@@ -709,8 +847,11 @@ export function buildUpcomingStays(
   anchorDate: Date
 ): {
   activeInHouseCount: number;
+  activeGuestsCount: number;
+  activeStays: ActiveStayBreakdownItem[];
   next7DaysCount: number;
   next7DaysReadyCount: number;
+  next7DaysStays: UpcomingStayItem[];
   stays: UpcomingStayItem[];
 } {
   const billable = bookings
@@ -728,35 +869,13 @@ export function buildUpcomingStays(
   const sevenDaysAhead = addDays(anchorDayStart, 7);
 
   let activeInHouseCount = 0;
+  let activeGuestsCount = 0;
   let next7DaysCount = 0;
   let next7DaysReadyCount = 0;
+  const activeStays: ActiveStayBreakdownItem[] = [];
+  const next7DaysStays: UpcomingStayItem[] = [];
 
-  for (const b of billable) {
-    const ci = parseBookingDate(b.check_in);
-    const co = parseBookingDate(b.check_out);
-    if (!ci || !co) continue;
-
-    if (ci <= anchorDate && co > anchorDate) {
-      activeInHouseCount += 1;
-    }
-    if (ci >= anchorDayStart && ci <= sevenDaysAhead) {
-      next7DaysCount += 1;
-      if (b.status === 'confirmed' && b.balance_due <= 0 && b.sync.status !== 'failed') {
-        next7DaysReadyCount += 1;
-      }
-    }
-  }
-
-  // Show active/upcoming stays relative to anchorDate (falling back to latest month stays if none ahead)
-  let upcoming = billable.filter((b) => {
-    const co = parseBookingDate(b.check_out);
-    return co && co >= anchorDayStart;
-  });
-  if (upcoming.length === 0) {
-    upcoming = billable.slice(-5);
-  }
-
-  const stays: UpcomingStayItem[] = upcoming.slice(0, 6).map((b) => {
+  const toStayItem = (b: Booking): UpcomingStayItem => {
     const ci = parseBookingDate(b.check_in);
     const co = parseBookingDate(b.check_out);
     const nights = getBookingNights(b);
@@ -764,6 +883,7 @@ export function buildUpcomingStays(
       ci && co
         ? `${format(ci, 'MMM d')}–${format(co, 'd')} · ${nights}n`
         : `${nights}n`;
+    const checkInLabel = ci ? format(ci, 'MMM d, yyyy') : 'TBD';
 
     const hasSyncError = b.sync.status === 'failed';
     const isPending = b.status === 'pending' || b.balance_due > 0;
@@ -784,20 +904,69 @@ export function buildUpcomingStays(
       guestContact: b.guest?.phone || b.guest?.email || 'No contact on file',
       unitName: b.unit?.name || `Unit #${b.unit_id}`,
       stayLabel,
+      checkInLabel,
       nights,
       channel: formatChannelLabel(b.ota_source),
       bookingValue: b.total_price,
+      balanceDue: b.balance_due,
       readiness,
       readinessLabel,
       checkInIso: b.check_in,
       to: '/calendar',
     };
+  };
+
+  for (const b of billable) {
+    const ci = parseBookingDate(b.check_in);
+    const co = parseBookingDate(b.check_out);
+    if (!ci || !co) continue;
+
+    if (ci <= anchorDate && co > anchorDate) {
+      activeInHouseCount += 1;
+      const adults = Math.max(0, b.num_adults || 0);
+      const children = Math.max(0, b.num_children || 0);
+      const guestCount = adults + children > 0 ? adults + children : 1;
+      activeGuestsCount += guestCount;
+      const nights = getBookingNights(b);
+      activeStays.push({
+        id: b.id,
+        guestName: b.guest?.full_name || 'Guest',
+        unitName: b.unit?.name || `Unit #${b.unit_id}`,
+        stayLabel: `${format(ci, 'MMM d')}–${format(co, 'd')} · ${nights}n`,
+        channel: formatChannelLabel(b.ota_source),
+        adults: adults > 0 || children > 0 ? adults : 1,
+        children,
+        guestCount,
+        to: '/calendar',
+      });
+    }
+    if (ci >= anchorDayStart && ci <= sevenDaysAhead) {
+      next7DaysCount += 1;
+      if (b.status === 'confirmed' && b.balance_due <= 0 && b.sync.status !== 'failed') {
+        next7DaysReadyCount += 1;
+      }
+      next7DaysStays.push(toStayItem(b));
+    }
+  }
+
+  // Show active/upcoming stays relative to anchorDate (falling back to latest month stays if none ahead)
+  let upcoming = billable.filter((b) => {
+    const co = parseBookingDate(b.check_out);
+    return co && co >= anchorDayStart;
   });
+  if (upcoming.length === 0) {
+    upcoming = billable.slice(-5);
+  }
+
+  const stays: UpcomingStayItem[] = upcoming.slice(0, 6).map(toStayItem);
 
   return {
     activeInHouseCount,
+    activeGuestsCount,
+    activeStays,
     next7DaysCount,
     next7DaysReadyCount,
+    next7DaysStays,
     stays,
   };
 }

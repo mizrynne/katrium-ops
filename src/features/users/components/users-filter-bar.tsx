@@ -86,9 +86,9 @@ export const UsersFilterBar: React.FC<UsersFilterBarProps> = ({
                   role === 'ALL'
                     ? 'All Roles'
                     : role === 'Superadmin'
-                    ? 'Owner'
+                    ? 'Super Admin'
                     : role === 'Manager'
-                    ? 'Management'
+                    ? 'Chat Agent'
                     : 'Partner';
                 const isActive = roleFilter === role;
                 return (

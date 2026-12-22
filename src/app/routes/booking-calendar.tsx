@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   X,
   User,
+  Ban,
 } from 'lucide-react';
 import { listUnits } from '@/features/units/api';
 import { listBookings, updateBooking } from '@/features/bookings/api';
@@ -18,6 +19,7 @@ import {
   type Booking,
   type BookingChangedEvent,
   type BookingRuleError,
+  type BookingStatus,
   type ListBookingsParams,
 } from '@/features/bookings/types';
 import type { Unit } from '@/features/units/types';
@@ -81,6 +83,7 @@ export default function BookingCalendar() {
 
   const [propertyFilter, setPropertyFilter] = useState<number | 'all'>('all');
   const [otaFilter, setOtaFilter] = useState<string>('all');
+  const [showCancelledOnly, setShowCancelledOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -118,19 +121,25 @@ export default function BookingCalendar() {
     return allUnits.filter((u) => u.property_id === Number(propertyFilter));
   }, [allUnits, propertyFilter]);
 
+  const activeStatuses = useMemo<BookingStatus[]>(
+    () => (showCancelledOnly ? ['canceled'] : CALENDAR_STATUSES),
+    [showCancelledOnly]
+  );
+
   const bookingsQueryKey = useMemo(
     () => [
       'bookings',
       {
         from: dateWindow.from,
         to: dateWindow.to,
+        status: showCancelledOnly ? 'canceled' : 'active',
         property_id: propertyFilter === 'all' ? undefined : propertyFilter,
         ota_source: otaFilter === 'all' ? undefined : otaFilter,
         guest_id: guestFilterId,
         search: searchQuery.trim() || undefined,
       },
     ],
-    [dateWindow.from, dateWindow.to, propertyFilter, otaFilter, guestFilterId, searchQuery]
+    [dateWindow.from, dateWindow.to, showCancelledOnly, propertyFilter, otaFilter, guestFilterId, searchQuery]
   );
 
   const {
@@ -144,7 +153,7 @@ export default function BookingCalendar() {
       fetchAllWindowBookings({
         from: dateWindow.from,
         to: dateWindow.to,
-        status: CALENDAR_STATUSES,
+        status: activeStatuses,
         property_id: propertyFilter === 'all' ? undefined : Number(propertyFilter),
         ota_source: otaFilter === 'all' ? undefined : otaFilter,
         guest_id: guestFilterId,
@@ -170,29 +179,30 @@ export default function BookingCalendar() {
 
     const nextRange = getMonthRange(nextMonth);
     const prevRange = getMonthRange(prevMonth);
+    const statusKey = showCancelledOnly ? 'canceled' : 'active';
 
     queryClient.prefetchQuery({
-      queryKey: ['bookings', { from: nextRange.from, to: nextRange.to }],
+      queryKey: ['bookings', { from: nextRange.from, to: nextRange.to, status: statusKey }],
       queryFn: () =>
         fetchAllWindowBookings({
           from: nextRange.from,
           to: nextRange.to,
-          status: CALENDAR_STATUSES,
+          status: activeStatuses,
           sort: 'check_in',
         }),
     });
 
     queryClient.prefetchQuery({
-      queryKey: ['bookings', { from: prevRange.from, to: prevRange.to }],
+      queryKey: ['bookings', { from: prevRange.from, to: prevRange.to, status: statusKey }],
       queryFn: () =>
         fetchAllWindowBookings({
           from: prevRange.from,
           to: prevRange.to,
-          status: CALENDAR_STATUSES,
+          status: activeStatuses,
           sort: 'check_in',
         }),
     });
-  }, [dateWindow, queryClient]);
+  }, [dateWindow, queryClient, showCancelledOnly, activeStatuses]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -420,6 +430,21 @@ export default function BookingCalendar() {
             </select>
           </div>
 
+          <button
+            type="button"
+            aria-pressed={showCancelledOnly}
+            onClick={() => setShowCancelledOnly((prev) => !prev)}
+            className={`h-9 px-3 border rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              showCancelledOnly
+                ? 'bg-[var(--danger-wash)] border-[var(--danger-border)] text-[var(--danger-text)]'
+                : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            title={showCancelledOnly ? 'Showing cancelled bookings only (click to show active)' : 'Show only cancelled bookings'}
+          >
+            <Ban className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Cancelled</span>
+          </button>
+
           {guestFilterId !== undefined && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-medium text-[11px]">
               <User className="size-3" />
@@ -442,7 +467,10 @@ export default function BookingCalendar() {
           </span>
           <span className="text-[var(--border-strong)]">·</span>
           <span>
-            <strong className="text-[var(--text-primary)] font-medium">{bookings.length}</strong> bookings
+            <strong className="text-[var(--text-primary)] font-medium">{bookings.length}</strong>{' '}
+            {showCancelledOnly
+              ? `cancelled booking${bookings.length === 1 ? '' : 's'}`
+              : `booking${bookings.length === 1 ? '' : 's'}`}
           </span>
         </div>
       </div>

@@ -69,8 +69,8 @@ export const UsersTable: React.FC<UsersTableProps> = ({
         <colgroup>
           <col />
           <col style={{ width: '120px' }} />
-          <col style={{ width: '110px' }} />
           <col style={{ width: '130px' }} />
+          <col style={{ width: '110px' }} />
           <col className="hidden md:table-column" style={{ width: '125px' }} />
           <col style={{ width: '56px' }} />
         </colgroup>
@@ -79,8 +79,8 @@ export const UsersTable: React.FC<UsersTableProps> = ({
         <tr className="text-xs font-semibold">
           <th className="py-3 px-4 sm:px-6 whitespace-nowrap">Account</th>
           <th className="py-3 px-4 whitespace-nowrap">Role</th>
+          <th className="py-3 px-4 whitespace-nowrap">Permissions</th>
           <th className="py-3 px-4 whitespace-nowrap">Status</th>
-          <th className="py-3 px-4 whitespace-nowrap">Overrides</th>
           <th className="py-3 px-4 hidden md:table-cell whitespace-nowrap">Created</th>
           <th className="py-3 px-4 sm:px-6" />
         </tr>
@@ -102,10 +102,10 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                 <div className="w-20 h-4 bg-[var(--bg-subtle)] rounded" />
               </td>
               <td className="py-4 px-4">
-                <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
+                <div className="w-24 h-4 bg-[var(--bg-hover)] rounded" />
               </td>
               <td className="py-4 px-4">
-                <div className="w-24 h-4 bg-[var(--bg-hover)] rounded" />
+                <div className="w-16 h-4 bg-[var(--bg-subtle)] rounded" />
               </td>
               <td className="py-4 px-4 hidden md:table-cell">
                 <div className="w-20 h-3 bg-[var(--bg-hover)] rounded" />
@@ -178,25 +178,6 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                   <span className="text-[var(--text-primary)] font-medium">{roleMeta.label}</span>
                 </td>
 
-                <td className="py-3.5 px-4 whitespace-nowrap">
-                  {user.is_active ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sage-text)] font-medium">
-                      <CheckCircle2 className="size-3.5 shrink-0" />
-                      <span>Active</span>
-                    </span>
-                  ) : user.has_signed_in ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
-                      <UserX className="size-3.5 shrink-0" />
-                      <span>Inactive</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
-                      <Clock className="size-3.5 shrink-0" />
-                      <span>Invited</span>
-                    </span>
-                  )}
-                </td>
-
                 <td className="py-3.5 px-4">
                   {isSuperadmin ? (
                     <span className="text-[var(--text-muted)] text-xs">All permissions</span>
@@ -224,6 +205,25 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                     </div>
                   ) : (
                     <span className="text-[var(--text-muted)] text-xs">Default</span>
+                  )}
+                </td>
+
+                <td className="py-3.5 px-4 whitespace-nowrap">
+                  {user.is_active ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sage-text)] font-medium">
+                      <CheckCircle2 className="size-3.5 shrink-0" />
+                      <span>Active</span>
+                    </span>
+                  ) : user.has_signed_in ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
+                      <UserX className="size-3.5 shrink-0" />
+                      <span>Inactive</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
+                      <Clock className="size-3.5 shrink-0" />
+                      <span>Invited</span>
+                    </span>
                   )}
                 </td>
 

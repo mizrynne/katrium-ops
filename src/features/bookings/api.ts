@@ -301,6 +301,43 @@ let mockBookings: Booking[] = [
     created_at: '2026-11-05T10:45:00Z',
     updated_at: '2026-11-05T11:00:00Z',
   },
+  {
+    id: 1009,
+    unit_id: 202, // Kauai Garden Suite 312
+    unit: { id: 202, name: 'Kauai Garden Suite 312', property_id: 2 },
+    guest_id: 9,
+    guest: {
+      id: 9,
+      first_name: 'Paolo',
+      last_name: 'Villanueva',
+      full_name: 'Paolo Villanueva',
+      tag: 'regular',
+      total_stays: 1,
+      email: 'paolo.v@example.ph',
+      phone: '+639178884412',
+    },
+    ota_source: 'direct',
+    status: 'canceled',
+    check_in: '2026-11-12T14:00:00',
+    check_out: '2026-11-15T12:00:00',
+    nights: 3,
+    num_adults: 2,
+    num_children: 0,
+    total_price: 13500,
+    amount_paid: 0,
+    deposit: 2000,
+    balance_due: 0,
+    commission_amount: 0,
+    channel_confirmation_code: 'DIR-2026-1009',
+    sync: {
+      status: 'not_applicable',
+      last_synced_at: null,
+      beds24_booking_id: null,
+      error: null,
+    },
+    created_at: '2026-11-02T09:15:00Z',
+    updated_at: '2026-11-06T16:40:00Z',
+  },
 ];
 
 // Helper to check wall-clock date overlap

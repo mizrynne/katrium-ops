@@ -64,11 +64,11 @@ export function UpcomingStaysCard({
                 <th className="py-2.5 pl-5 pr-3 whitespace-nowrap">Guest</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Unit</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Stay dates</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Channel</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Booking Source</th>
                 <th className="py-2.5 px-3 text-right whitespace-nowrap">
                   Booking value
                 </th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Readiness</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                 <th className="py-2.5 pl-3 pr-5 text-right whitespace-nowrap">
                   <span className="sr-only">Action</span>
                 </th>

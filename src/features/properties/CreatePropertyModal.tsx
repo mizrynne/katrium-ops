@@ -33,8 +33,8 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
   isPartner = false,
 }) => {
   const [name, setName] = useState('');
-  const [currency, setCurrency] = useState('PHP');
-  const [timezone, setTimezone] = useState('Asia/Manila');
+  const currency = 'PHP';
+  const timezone = 'Asia/Manila';
   const [baseRate, setBaseRate] = useState<string>('');
   const [country, setCountry] = useState('PH');
   const [address, setAddress] = useState('');
@@ -346,34 +346,6 @@ export const CreatePropertyModal: React.FC<CreatePropertyModalProps> = ({
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">Currency</label>
-              <input
-                type="text"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                maxLength={3}
-                placeholder="PHP"
-                className={inputClass}
-              />
-              {fieldErrors.currency?.[0] && (
-                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.currency[0]}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-primary)] mb-1">Timezone</label>
-              <input
-                type="text"
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                placeholder="Asia/Manila"
-                className={inputClass}
-              />
-              {fieldErrors.timezone?.[0] && (
-                <p className="mt-1 text-[11px] text-[var(--danger-text)]">{fieldErrors.timezone[0]}</p>
-              )}
-            </div>
           </div>
 
           <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">

@@ -27,12 +27,12 @@ export interface RoleInfo {
 
 export const ROLE_DEFINITIONS: Record<RoleName, { label: string; description: string; badgeColor: string }> = {
   Superadmin: {
-    label: 'Owner / Superadmin',
+    label: 'Super Admin',
     description: 'Full system privileges. Bypasses all permission checks and can assign any permission.',
     badgeColor: 'bg-amber-500/10 text-amber-700 border-amber-300/40',
   },
   Manager: {
-    label: 'Management',
+    label: 'Chat Agent',
     description: 'Front desk and operations leads. Can manage guests, calendar schedules, and reservations.',
     badgeColor: 'bg-emerald-500/10 text-emerald-700 border-emerald-300/40',
   },

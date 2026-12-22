@@ -436,6 +436,12 @@ export function BookingCalendarGantt({
             <span className="size-2.5 rounded-xs bg-[var(--bg-surface)] border border-dashed border-[var(--warn-text)] inline-block" />
             <span>Pending</span>
           </div>
+          {bookings.some((b) => b.status === 'canceled') && (
+            <div className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-xs bg-[var(--danger-wash)] border border-dashed border-[var(--danger)] inline-block" />
+              <span>Cancelled</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -464,7 +470,9 @@ export function BookingCalendarGantt({
                     onMouseEnter={() => setHoveredDay(day.dayNumber)}
                     className={`flex-1 min-w-[44px] py-2 px-1.5 text-center border-r border-[var(--border-subtle)]/40 last:border-r-0 transition-colors ${
                       day.isToday
-                        ? 'bg-[var(--today-header)] font-semibold text-[var(--sage-text)]'
+                        ? `${
+                            isHoveredCol ? 'bg-[var(--bg-hover)]/65' : ''
+                          } font-semibold text-[var(--text-primary)] border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65`
                         : isHoveredCol
                         ? 'bg-[var(--bg-hover)]/65 text-[var(--text-primary)]'
                         : day.isWeekend
@@ -475,7 +483,7 @@ export function BookingCalendarGantt({
                     <div className="text-[10px] font-medium uppercase leading-none">{day.dayName}</div>
                     <div
                       className={`text-xs mt-1 tabular-nums ${
-                        day.isToday ? 'text-[var(--sage-text)] font-bold' : 'font-medium text-[var(--text-primary)]'
+                        day.isToday ? 'text-[var(--brand)] font-bold' : 'font-medium text-[var(--text-primary)]'
                       }`}
                     >
                       {day.dayNumber}
@@ -494,7 +502,18 @@ export function BookingCalendarGantt({
                   <Building className="size-3.5 text-[var(--brand)] shrink-0" />
                   <span className="truncate">{group.propertyName}</span>
                 </div>
-                <div className="flex-1 bg-[var(--bg-subtle)]/40" />
+                <div className="flex-1 min-w-max flex bg-[var(--bg-subtle)]/40">
+                  {daysArray.map((day) => (
+                    <div
+                      key={day.dayNumber}
+                      className={`flex-1 min-w-[44px] ${
+                        day.isToday
+                          ? 'border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65'
+                          : ''
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
 
               {group.units.map((unit) => {
@@ -590,9 +609,13 @@ export function BookingCalendarGantt({
                               isDragSelected
                                 ? 'bg-[var(--cta)]/22'
                                 : day.isToday
-                                ? isHoveredCol
-                                  ? 'bg-[var(--today-header)]/80'
-                                  : 'bg-[var(--today-col)]'
+                                ? `${
+                                    isHoveredCol
+                                      ? 'bg-[var(--bg-hover)]/40'
+                                      : day.isWeekend
+                                      ? 'bg-[var(--bg-weekend)]/70'
+                                      : ''
+                                  } border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65`
                                 : isHoveredCol
                                 ? 'bg-[var(--bg-hover)]/40'
                                 : day.isWeekend
@@ -617,9 +640,13 @@ export function BookingCalendarGantt({
                           const ota = getOtaConfig(b.ota_source);
                           const isConflict = conflictBookingId === b.id;
                           const isPending = b.status === 'pending';
+                          const isCanceled = b.status === 'canceled';
                           const isBlock = b.ota_source === 'block';
                           const isDraggableDirect =
-                            canManageBookings && b.ota_source === 'direct' && Boolean(onUpdateBookingDates);
+                            canManageBookings &&
+                            !isCanceled &&
+                            b.ota_source === 'direct' &&
+                            Boolean(onUpdateBookingDates);
                           const isBeingDragged = Boolean(
                             barDrag && barDrag.hasMoved && barDrag.booking.id === b.id
                           );
@@ -650,7 +677,11 @@ export function BookingCalendarGantt({
                                 isBeingDragged
                                   ? 'ring-2 ring-[var(--brand)] shadow-lg z-30 opacity-95 scale-[1.02]'
                                   : 'hover:shadow-md hover:ring-1 hover:ring-[var(--border-strong)] hover:z-20'
-                              } ${ota.barBg} ${ota.barHoverBg} ${ota.barBorder} ${ota.barText} ${
+                              } ${
+                                isCanceled
+                                  ? 'bg-[var(--danger-wash)] hover:bg-[var(--danger-wash)] border-[var(--danger-border)] border-l-[3.5px] border-l-[var(--danger)] border-dashed [border-left-style:solid] text-[var(--danger-text)] opacity-90'
+                                  : `${ota.barBg} ${ota.barHoverBg} ${ota.barBorder} ${ota.barText}`
+                              } ${
                                 isPending ? 'border-dashed [border-left-style:solid] opacity-95' : ''
                               } ${
                                 isConflict
@@ -659,7 +690,9 @@ export function BookingCalendarGantt({
                               }`}
                               title={`${
                                 isBlock ? 'Blocked' : b.guest?.full_name || 'Ktrium'
-                              } (${b.check_in.slice(0, 10)} to ${b.check_out.slice(0, 10)}) · ${ota.label}`}
+                              } (${b.check_in.slice(0, 10)} to ${b.check_out.slice(0, 10)}) · ${ota.label}${
+                                isCanceled ? ' · Cancelled' : ''
+                              }`}
                             >
                               {isDraggableDirect && !pos.startsBeforeMonth && (
                                 <div
@@ -682,11 +715,21 @@ export function BookingCalendarGantt({
                                   </span>
                                 ) : (
                                   <>
-                                    <span className="font-medium text-[11px] truncate">
+                                    <span
+                                      className={`font-medium text-[11px] truncate ${
+                                        isCanceled ? 'line-through' : ''
+                                      }`}
+                                    >
                                       {b.guest?.full_name || `Booking #${b.id}`}
                                     </span>
                                     {b.nights && (
-                                      <span className="text-[10px] text-[var(--text-muted)] shrink-0 tabular-nums">
+                                      <span
+                                        className={`text-[10px] shrink-0 tabular-nums ${
+                                          isCanceled
+                                            ? 'text-[var(--danger-text)]/75'
+                                            : 'text-[var(--text-muted)]'
+                                        }`}
+                                      >
                                         ({b.nights}n)
                                       </span>
                                     )}

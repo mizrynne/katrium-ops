@@ -6,6 +6,7 @@ import {
   type RevenuePerformanceData,
   type RevenueRange,
 } from '../dashboard-metrics';
+import { resolveTokenRgb } from '../resolve-theme-color';
 
 interface RevenuePerformanceCardProps {
   data: RevenuePerformanceData;
@@ -37,27 +38,6 @@ export function RevenuePerformanceCard({
       echarts.getInstanceByDom(el) ??
       echarts.init(el, undefined, { renderer: 'svg' });
     chartInstanceRef.current = instance;
-
-    const resolveTokenRgb = (
-      tokenName: string,
-      alpha = 1
-    ): string => {
-      const raw = getComputedStyle(document.documentElement)
-        .getPropertyValue(tokenName)
-        .trim();
-      if (!raw) return alpha < 1 ? `rgba(0, 0, 0, ${alpha})` : 'rgb(0, 0, 0)';
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return raw;
-      ctx.fillStyle = raw;
-      ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-      return alpha < 1
-        ? `rgba(${r}, ${g}, ${b}, ${alpha})`
-        : `rgb(${r}, ${g}, ${b})`;
-    };
 
     const renderChart = () => {
       const textMuted = resolveTokenRgb('--text-muted');
