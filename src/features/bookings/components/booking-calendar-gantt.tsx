@@ -80,6 +80,8 @@ export function BookingCalendarGantt({
   const justDraggedRef = useRef(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const todayHeaderRef = useRef<HTMLDivElement>(null);
+  const hasInitialScrolledRef = useRef(false);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -89,6 +91,7 @@ export function BookingCalendarGantt({
   }, [year, month]);
 
   const daysArray = useMemo(() => {
+    const today = new Date();
     return Array.from({ length: daysInMonth }, (_, i) => {
       const d = new Date(year, month, i + 1);
       return {
@@ -97,12 +100,36 @@ export function BookingCalendarGantt({
         dayName: d.toLocaleDateString('en-US', { weekday: 'short' }),
         isWeekend: d.getDay() === 0 || d.getDay() === 6,
         isToday:
-          new Date().getFullYear() === year &&
-          new Date().getMonth() === month &&
-          new Date().getDate() === i + 1,
+          today.getFullYear() === year &&
+          today.getMonth() === month &&
+          today.getDate() === i + 1,
       };
     });
   }, [year, month, daysInMonth]);
+
+  const hasTodayInMonth = useMemo(
+    () => daysArray.some((d) => d.isToday),
+    [daysArray]
+  );
+
+  useEffect(() => {
+    if (!hasTodayInMonth) return;
+    const el = todayHeaderRef.current;
+    const container = containerRef.current;
+    if (!el || !container) return;
+
+    const stickyLeftWidth = 256; // w-64
+    const visibleTimelineWidth = Math.max(0, container.clientWidth - stickyLeftWidth);
+    const targetScrollLeft = Math.max(
+      0,
+      el.offsetLeft - stickyLeftWidth - visibleTimelineWidth / 2 + el.offsetWidth / 2
+    );
+    container.scrollTo({
+      left: targetScrollLeft,
+      behavior: hasInitialScrolledRef.current ? 'smooth' : 'auto',
+    });
+    hasInitialScrolledRef.current = true;
+  }, [year, month, hasTodayInMonth]);
 
   const propertyGroups = useMemo(() => {
     const groups = new Map<number, { propertyName: string; units: Unit[] }>();
@@ -453,8 +480,8 @@ export function BookingCalendarGantt({
       >
         <div className="w-max min-w-full flex flex-col">
           {/* Header Row: Unit Column + Days Columns */}
-          <div className="flex sticky top-0 z-30 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]/80">
-            <div className="w-64 min-w-64 p-3 font-medium text-[11px] text-[var(--text-secondary)] uppercase tracking-wider border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-40 bg-[var(--bg-subtle)] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] flex items-center justify-between">
+          <div className="flex sticky top-0 z-40 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]/80">
+            <div className="w-64 min-w-64 p-3 font-medium text-[11px] text-[var(--text-secondary)] uppercase tracking-wider border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-50 bg-[var(--bg-subtle)] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] flex items-center justify-between">
               <span>Property &amp; Units</span>
               <span className="text-[11px] text-[var(--text-muted)] font-normal tabular-nums">
                 {units.length}
@@ -467,12 +494,11 @@ export function BookingCalendarGantt({
                 return (
                   <div
                     key={day.dayNumber}
+                    ref={day.isToday ? todayHeaderRef : undefined}
                     onMouseEnter={() => setHoveredDay(day.dayNumber)}
                     className={`flex-1 min-w-[44px] py-2 px-1.5 text-center border-r border-[var(--border-subtle)]/40 last:border-r-0 transition-colors ${
                       day.isToday
-                        ? `${
-                            isHoveredCol ? 'bg-[var(--bg-hover)]/65' : ''
-                          } font-semibold text-[var(--text-primary)] border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65`
+                        ? 'bg-[var(--brand-solid)] text-[var(--cta-fg)] font-semibold rounded-t-lg'
                         : isHoveredCol
                         ? 'bg-[var(--bg-hover)]/65 text-[var(--text-primary)]'
                         : day.isWeekend
@@ -480,10 +506,16 @@ export function BookingCalendarGantt({
                         : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    <div className="text-[10px] font-medium uppercase leading-none">{day.dayName}</div>
+                    <div
+                      className={`text-[10px] font-medium uppercase leading-none ${
+                        day.isToday ? 'text-[var(--cta-fg)]/85' : ''
+                      }`}
+                    >
+                      {day.dayName}
+                    </div>
                     <div
                       className={`text-xs mt-1 tabular-nums ${
-                        day.isToday ? 'text-[var(--brand)] font-bold' : 'font-medium text-[var(--text-primary)]'
+                        day.isToday ? 'text-[var(--cta-fg)] font-bold' : 'font-medium text-[var(--text-primary)]'
                       }`}
                     >
                       {day.dayNumber}
@@ -494,11 +526,27 @@ export function BookingCalendarGantt({
             </div>
           </div>
 
-          {/* Units Grouped by Property */}
+          {/* Units Grouped by Property + Single Continuous Today Line */}
+          <div className="relative z-0 flex flex-col">
+            {hasTodayInMonth && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-64 right-0 z-[15] flex"
+              >
+                {daysArray.map((day) => (
+                  <div key={day.dayNumber} className="flex-1 min-w-[44px] relative">
+                    {day.isToday && (
+                      <span className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l-2 border-dotted border-[var(--brand)]" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
           {propertyGroups.map((group, groupIdx) => (
             <div key={groupIdx} className="border-b border-[var(--border-subtle)]/75">
-              <div className="flex bg-[var(--bg-subtle)]/65 border-b border-[var(--border-subtle)]/70">
-                <div className="w-64 min-w-64 px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-30 bg-[var(--bg-subtle)] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.07)]">
+              <div className="flex bg-[color-mix(in_oklab,var(--bg-subtle)_65%,var(--bg-surface))] border-b border-[var(--border-subtle)]/70">
+                <div className="w-64 min-w-64 px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-[35] bg-[var(--bg-subtle)] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.07)]">
                   <Building className="size-3.5 text-[var(--brand)] shrink-0" />
                   <span className="truncate">{group.propertyName}</span>
                 </div>
@@ -506,11 +554,7 @@ export function BookingCalendarGantt({
                   {daysArray.map((day) => (
                     <div
                       key={day.dayNumber}
-                      className={`flex-1 min-w-[44px] ${
-                        day.isToday
-                          ? 'border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65'
-                          : ''
-                      }`}
+                      className="flex-1 min-w-[44px]"
                     />
                   ))}
                 </div>
@@ -554,36 +598,42 @@ export function BookingCalendarGantt({
                   >
                     {/* Left Sticky Unit Column */}
                     <div
-                      className={`w-64 min-w-64 p-3 border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-20 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-hover)]/75 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.07)] flex flex-col justify-center ${
-                        !isLinked ? 'opacity-65' : ''
+                      className={`w-64 min-w-64 p-3 border-r border-[var(--border-subtle)]/75 shrink-0 sticky left-0 z-[35] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.07)] flex flex-col justify-center transition-colors ${
+                        isDragTargetRow
+                          ? 'bg-[color-mix(in_oklab,var(--sage-wash)_60%,var(--bg-surface))]'
+                          : !isLinked
+                          ? 'bg-[color-mix(in_oklab,var(--bg-subtle)_25%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_75%,var(--bg-surface))]'
+                          : 'bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_75%,var(--bg-surface))]'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5">
-                        {isSubUnit && (
-                          <span className="text-[11px] text-[var(--text-muted)] font-mono">└─</span>
-                        )}
-                        <h4 className="text-xs font-medium text-[var(--text-primary)] truncate" title={unit.name}>
-                          {unit.name}
-                        </h4>
-                      </div>
+                      <div className={!isLinked ? 'opacity-65' : ''}>
+                        <div className="flex items-center gap-1.5">
+                          {isSubUnit && (
+                            <span className="text-[11px] text-[var(--text-muted)] font-mono">└─</span>
+                          )}
+                          <h4 className="text-xs font-medium text-[var(--text-primary)] truncate" title={unit.name}>
+                            {unit.name}
+                          </h4>
+                        </div>
 
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
-                        <span>Cap {unit.capacity}</span>
-                        {isStaff && (
-                          <>
-                            <span>·</span>
-                            {!isLinked ? (
-                              <span
-                                className="text-[var(--warn-text)] font-medium"
-                                title="Cannot accept bookings without Beds24 room link"
-                              >
-                                Unlinked
-                              </span>
-                            ) : (
-                              <span className="font-mono">{unit.beds24_room_id}</span>
-                            )}
-                          </>
-                        )}
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
+                          <span>Cap {unit.capacity}</span>
+                          {isStaff && (
+                            <>
+                              <span>·</span>
+                              {!isLinked ? (
+                                <span
+                                  className="text-[var(--warn-text)] font-medium"
+                                  title="Cannot accept bookings without Beds24 room link"
+                                >
+                                  Unlinked
+                                </span>
+                              ) : (
+                                <span className="font-mono">{unit.beds24_room_id}</span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -608,14 +658,6 @@ export function BookingCalendarGantt({
                             className={`flex-1 min-w-[44px] px-1.5 border-r border-[var(--border-subtle)]/35 last:border-r-0 relative transition-colors ${
                               isDragSelected
                                 ? 'bg-[var(--cta)]/22'
-                                : day.isToday
-                                ? `${
-                                    isHoveredCol
-                                      ? 'bg-[var(--bg-hover)]/40'
-                                      : day.isWeekend
-                                      ? 'bg-[var(--bg-weekend)]/70'
-                                      : ''
-                                  } border-l border-r border-dotted border-l-[var(--brand)]/65 border-r-[var(--brand)]/65`
                                 : isHoveredCol
                                 ? 'bg-[var(--bg-hover)]/40'
                                 : day.isWeekend
@@ -675,7 +717,7 @@ export function BookingCalendarGantt({
                                   : 'cursor-pointer'
                               } ${
                                 isBeingDragged
-                                  ? 'ring-2 ring-[var(--brand)] shadow-lg z-30 opacity-95 scale-[1.02]'
+                                  ? 'ring-2 ring-[var(--brand)] shadow-lg z-[25] opacity-95 scale-[1.02]'
                                   : 'hover:shadow-md hover:ring-1 hover:ring-[var(--border-strong)] hover:z-20'
                               } ${
                                 isCanceled
@@ -685,7 +727,7 @@ export function BookingCalendarGantt({
                                 isPending ? 'border-dashed [border-left-style:solid] opacity-95' : ''
                               } ${
                                 isConflict
-                                  ? 'ring-2 ring-[var(--danger)] z-30 shadow-lg'
+                                  ? 'ring-2 ring-[var(--danger)] z-[25] shadow-lg'
                                   : ''
                               }`}
                               title={`${
@@ -770,6 +812,7 @@ export function BookingCalendarGantt({
               })}
             </div>
           ))}
+          </div>
         </div>
       </div>
     </div>

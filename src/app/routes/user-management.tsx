@@ -19,6 +19,7 @@ import type {
   UpdateUserRequest,
   AuthUser,
 } from '@/features/users/types';
+import { UsersSummaryCards } from '@/features/users/components/users-summary-cards';
 import { UsersFilterBar } from '@/features/users/components/users-filter-bar';
 import { UsersTable } from '@/features/users/components/users-table';
 import { UserDetailModal } from '@/features/users/components/user-detail-modal';
@@ -65,6 +66,11 @@ export default function UserManagement() {
     queryFn: () => fetchUsers({ page, per_page: perPage, search: searchTerm }),
   });
 
+  const { data: allUsersForCounts, isLoading: isCountsLoading } = useQuery({
+    queryKey: ['users', 'status-counts'],
+    queryFn: () => fetchUsers({ page: 1, per_page: 100 }),
+  });
+
   const { data: catalog = DEFAULT_CATALOG } = useQuery({
     queryKey: ['access-catalog'],
     queryFn: fetchAccessCatalog,
@@ -72,16 +78,17 @@ export default function UserManagement() {
   });
 
   const usersList = usersResponse?.data ?? [];
+  const kpiUsersList = allUsersForCounts?.data ?? usersList;
   let displayedUsers = usersList;
   if (roleFilter !== 'ALL') {
     displayedUsers = displayedUsers.filter((u) => u.roles.includes(roleFilter));
   }
   if (statusFilter === 'ACTIVE') {
-    displayedUsers = displayedUsers.filter((u) => u.is_active );
+    displayedUsers = displayedUsers.filter((u) => u.is_active);
   } else if (statusFilter === 'INACTIVE') {
-    displayedUsers = displayedUsers.filter((u) => !u.is_active);
+    displayedUsers = displayedUsers.filter((u) => !u.is_active && u.has_signed_in);
   } else if (statusFilter === 'INVITED') {
-    displayedUsers = displayedUsers.filter((u) => !u.has_signed_in);
+    displayedUsers = displayedUsers.filter((u) => !u.is_active && !u.has_signed_in);
   }
 
   const createMutation = useMutation({
@@ -219,6 +226,15 @@ export default function UserManagement() {
           User Management
         </h1>
       </div>
+
+      <UsersSummaryCards
+        users={kpiUsersList}
+        isLoading={isCountsLoading && isUsersLoading}
+        activeFilter={statusFilter}
+        onSelectStatus={(status) =>
+          setStatusFilter((curr) => (curr === status ? 'ALL' : status))
+        }
+      />
 
       <UsersFilterBar
         searchTerm={searchTerm}

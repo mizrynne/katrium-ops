@@ -82,6 +82,17 @@ export default function GuestManagement() {
       }),
   });
 
+  const hasFilters = Boolean(searchTerm.trim()) || tagFilter !== 'ALL';
+  const { data: totalGuestsData } = useQuery({
+    queryKey: ['guests', 'total-count'],
+    queryFn: () => listGuests({ page: 1, per_page: 1 }),
+    enabled: hasFilters,
+  });
+
+  const totalRegisteredGuests = hasFilters
+    ? (totalGuestsData?.meta?.total ?? guestsData?.meta?.total)
+    : guestsData?.meta?.total;
+
   const { data: unitsData } = useQuery({
     queryKey: ['units', { per_page: 100 }],
     queryFn: () => listUnits({ per_page: 100 }),
@@ -267,7 +278,11 @@ export default function GuestManagement() {
       </div>
 
       {/* Summary KPI Cards */}
-      <GuestsSummaryCards guests={allGuests} isStaff={isStaff} />
+      <GuestsSummaryCards
+        guests={allGuests}
+        totalCount={totalRegisteredGuests}
+        isStaff={isStaff}
+      />
 
       {/* Search, Tag Filtering, Repeat Guest Filter & Actions */}
       <GuestsFilterBar

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
   SlidersHorizontal,
@@ -9,6 +9,7 @@ import {
   AlertCircle,
   ShieldAlert,
   X,
+  ArrowLeft,
 } from 'lucide-react';
 import { fetchProperties } from '@/features/properties/api';
 import { listUnits } from '@/features/units/api';
@@ -370,16 +371,25 @@ export default function FinancialRules() {
       )}
 
       {/* Header & Tab Switcher */}
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
           Financial Rules
         </h1>
 
-        <div
-          role="tablist"
-          aria-label="Financial Rules and Categories Views"
-          className="inline-flex p-1 bg-[var(--bg-subtle)] rounded-xl border border-[var(--sage-border)] self-start sm:self-auto text-xs font-medium shadow-2xs"
-        >
+        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+          <Link
+            to="/ledger"
+            className="h-9 px-3.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <ArrowLeft className="size-3.5 text-[var(--brand)]" />
+            <span>Return to Statements</span>
+          </Link>
+
+          <div
+            role="tablist"
+            aria-label="Financial Rules and Categories Views"
+            className="inline-flex p-1 bg-[var(--bg-subtle)] rounded-xl border border-[var(--sage-border)] text-xs font-medium shadow-2xs"
+          >
           <button
             type="button"
             role="tab"
@@ -424,6 +434,7 @@ export default function FinancialRules() {
             <Tag className="size-3.5 shrink-0" />
             <span>Categories</span>
           </button>
+          </div>
         </div>
       </div>
 

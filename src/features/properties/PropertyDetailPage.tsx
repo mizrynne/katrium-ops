@@ -35,6 +35,7 @@ import { EditPropertyDrawer } from './EditPropertyDrawer';
 import { CreateUnitModal } from '@/features/units/CreateUnitModal';
 import { EditUnitDrawer } from '@/features/units/EditUnitDrawer';
 import { UnitDetailModal } from '@/features/units/components/unit-detail-modal';
+import { UnitOwnerLabel } from '@/features/units/components/unit-owner-label';
 import { RowActionMenu } from '@/components/ui/row-action-menu';
 import { StickyHeaderTable } from '@/components/ui/sticky-header-table';
 import { TablePaginationFooter } from '@/components/ui/table-pagination-footer';
@@ -615,7 +616,7 @@ export const PropertyDetailPage: React.FC<PropertyDetailPageProps> = ({ property
             <colgroup>
               <col style={{ width: '120px' }} />
               <col />
-              {!isPartner && <col style={{ width: '140px' }} />}
+              {!isPartner && <col style={{ width: '172px' }} />}
               {!isPartner && <col style={{ width: '116px' }} />}
               <col style={{ width: '100px' }} />
               <col style={{ width: '96px' }} />
@@ -724,14 +725,8 @@ export const PropertyDetailPage: React.FC<PropertyDetailPageProps> = ({ property
                     </td>
 
                     {!isPartner && (
-                      <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap truncate">
-                        {unit.partner ? (
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {unit.partner.name}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">KM</span>
-                        )}
+                      <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                        <UnitOwnerLabel partner={unit.partner} />
                       </td>
                     )}
 

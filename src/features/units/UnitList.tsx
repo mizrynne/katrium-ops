@@ -16,6 +16,7 @@ import type { Property } from '@/types/property.types';
 import { CreateUnitModal } from './CreateUnitModal';
 import { EditUnitDrawer } from './EditUnitDrawer';
 import { UnitDetailModal } from './components/unit-detail-modal';
+import { UnitOwnerLabel } from './components/unit-owner-label';
 import { FilterPopover } from '@/components/ui/filter-popover';
 import { RowActionMenu } from '@/components/ui/row-action-menu';
 import { StickyHeaderTable } from '@/components/ui/sticky-header-table';
@@ -199,8 +200,8 @@ export const UnitList: React.FC<UnitListProps> = ({
           comparison = a.name.localeCompare(b.name);
         }
       } else if (sortField === 'owner') {
-        const ownerA = a.partner?.name || 'KM';
-        const ownerB = b.partner?.name || 'KM';
+        const ownerA = a.partner?.name || 'KM Staycations';
+        const ownerB = b.partner?.name || 'KM Staycations';
         comparison = ownerA.localeCompare(ownerB);
         if (comparison === 0) {
           comparison = a.name.localeCompare(b.name);
@@ -316,7 +317,7 @@ export const UnitList: React.FC<UnitListProps> = ({
       <col style={{ width: '120px' }} />
       <col />
       <col style={{ width: '185px' }} />
-      {!isPartner && <col style={{ width: '122px' }} />}
+      {!isPartner && <col style={{ width: '168px' }} />}
       {!isPartner && <col style={{ width: '116px' }} />}
       <col style={{ width: '96px' }} />
       <col style={{ width: '88px' }} />
@@ -422,7 +423,7 @@ export const UnitList: React.FC<UnitListProps> = ({
                   className="w-full h-9 px-2.5 text-xs bg-[var(--bg-input)] border border-[var(--border-strong)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] cursor-pointer"
                 >
                   <option value="ALL">All Owners</option>
-                  <option value="house">KM</option>
+                  <option value="house">KM Staycations</option>
                   {partnerOptions.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -685,14 +686,8 @@ export const UnitList: React.FC<UnitListProps> = ({
 
                   {/* Unit Owner (staff only) */}
                   {!isPartner && (
-                    <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap truncate">
-                      {unit.partner ? (
-                        <span className="font-medium text-[var(--text-primary)]">
-                          {unit.partner.name}
-                        </span>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">KM</span>
-                      )}
+                    <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                      <UnitOwnerLabel partner={unit.partner} />
                     </td>
                   )}
 

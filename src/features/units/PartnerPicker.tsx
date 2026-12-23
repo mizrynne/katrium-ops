@@ -87,7 +87,7 @@ export const PartnerPicker: React.FC<PartnerPickerProps> = ({
               <span className="text-[var(--text-muted)] font-normal">({selectedPartner.email})</span>
             </span>
           ) : (
-            <span className="text-[var(--text-secondary)]">KM</span>
+            <span className="text-[var(--text-secondary)]">KM Staycations</span>
           )}
         </div>
         <ChevronDown className={`size-4 text-[var(--text-muted)] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -107,7 +107,7 @@ export const PartnerPicker: React.FC<PartnerPickerProps> = ({
                 value === null ? 'bg-[var(--sage-wash)] text-[var(--sage-text)] font-medium' : 'text-[var(--text-primary)]'
               }`}
             >
-              <span>KM</span>
+              <span>KM Staycations</span>
               {value === null && <Check className="size-4 text-[var(--sage-text)]" />}
             </button>
 

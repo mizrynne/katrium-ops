@@ -3,8 +3,6 @@ import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
-  Layers,
-  CalendarCheck2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,22 +11,16 @@ import {
   ShieldAlert,
   X,
   Receipt,
+  SlidersHorizontal,
   Info,
 } from 'lucide-react';
 import { useAuthStore } from '@/stores/use-auth-store';
 import { fetchProperties } from '@/features/properties/api';
 import { listUnits } from '@/features/units/api';
 import { listTransactionCategories } from '@/features/financials/api';
+import { createLedgerEntry } from '@/features/financials/ledger-api';
 import {
-  createLedgerEntry,
-  createBulkLedgerEntries,
-  generateMonthlyLedger,
-} from '@/features/financials/ledger-api';
-import {
-  formatAuditMonthLabel,
   formatPHP,
-  type BulkLedgerBody,
-  type GenerateMonthlyBody,
   type StoreLedgerBody,
   type UpdateLedgerBody,
 } from '@/features/financials/ledger-types';
@@ -42,8 +34,7 @@ import {
 import type { Property } from '@/types/property.types';
 import type { Unit } from '@/types/unit.types';
 import { LedgerEntryModal } from '@/features/financials/components/ledger-entry-modal';
-import { BulkLedgerModal } from '@/features/financials/components/bulk-ledger-modal';
-import { GenerateMonthlyModal } from '@/features/financials/components/generate-monthly-modal';
+import { SearchableScopeSelect } from '@/features/financials/components/searchable-scope-select';
 
 const MONTH_FULL_NAMES = [
   'January',
@@ -89,34 +80,22 @@ export default function FinancialStatement() {
     currentNow.getMonth() + 1
   );
 
-  // Collapsible parent rows (start collapsed by default to reduce cognitive load)
-  const [isIncomeExpanded, setIsIncomeExpanded] = useState(false);
-  const [isExpenseExpanded, setIsExpenseExpanded] = useState(false);
-
   // Menus & Modals
-  const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [isMoreScopesOpen, setIsMoreScopesOpen] = useState(false);
   const [isEntryModalOpen, setIsEntryModalOpen] = useState(false);
-  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
-  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
 
-  const moreActionsRef = useRef<HTMLDivElement>(null);
   const moreScopesRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isMoreActionsOpen && !isMoreScopesOpen) return;
+    if (!isMoreScopesOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (isMoreActionsOpen && !moreActionsRef.current?.contains(target)) {
-        setIsMoreActionsOpen(false);
-      }
       if (isMoreScopesOpen && !moreScopesRef.current?.contains(target)) {
         setIsMoreScopesOpen(false);
       }
     };
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsMoreActionsOpen(false);
         setIsMoreScopesOpen(false);
       }
     };
@@ -126,7 +105,7 @@ export default function FinancialStatement() {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [isMoreActionsOpen, isMoreScopesOpen]);
+  }, [isMoreScopesOpen]);
 
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
@@ -235,29 +214,6 @@ export default function FinancialStatement() {
       showNotification(
         'success',
         `Posted ${res.data.category?.name ?? 'ledger entry'} (${formatPHP(res.data.amount)}).`
-      );
-    },
-  });
-
-  const bulkMutation = useMutation({
-    mutationFn: (payload: BulkLedgerBody) => createBulkLedgerEntries(payload),
-    onSuccess: (res) => {
-      invalidateLedgerAndSummary();
-      showNotification(
-        'success',
-        `Posted ${res.data.length} bulk ledger row${res.data.length === 1 ? '' : 's'}.`
-      );
-    },
-  });
-
-  const generateMonthlyMutation = useMutation({
-    mutationFn: (payload: GenerateMonthlyBody) => generateMonthlyLedger(payload),
-    onSuccess: (res) => {
-      invalidateLedgerAndSummary();
-      const d = res.data;
-      showNotification(
-        'success',
-        `Generated ${formatAuditMonthLabel(d.audit_month)}: ${d.created} created, ${d.skipped_existing} existing skipped, ${d.skipped_locked} locked skipped.`
       );
     },
   });
@@ -467,6 +423,14 @@ export default function FinancialStatement() {
 
           {canWriteFinancials && (
             <>
+              <Link
+                to="/financial-rules"
+                className="h-9 px-3.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <SlidersHorizontal className="size-3.5 text-[var(--brand)]" />
+                <span>Financial Rules</span>
+              </Link>
+
               <button
                 type="button"
                 onClick={() => setIsEntryModalOpen(true)}
@@ -475,55 +439,6 @@ export default function FinancialStatement() {
                 <Plus className="size-3.5" />
                 <span>Add Entry</span>
               </button>
-
-              <div ref={moreActionsRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsMoreActionsOpen((prev) => !prev)}
-                  aria-expanded={isMoreActionsOpen}
-                  aria-haspopup="menu"
-                  className="h-9 px-3.5 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <span>More Actions</span>
-                  <ChevronDown
-                    className={`size-3.5 text-[var(--text-secondary)] transition-transform ${
-                      isMoreActionsOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {isMoreActionsOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-1.5 z-40 w-48 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-card)]"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setIsMoreActionsOpen(false);
-                        setIsGenerateModalOpen(true);
-                      }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <CalendarCheck2 className="size-3.5 text-[var(--brand)] shrink-0" />
-                      <span>Generate Month</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setIsMoreActionsOpen(false);
-                        setIsBulkModalOpen(true);
-                      }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer"
-                    >
-                      <Layers className="size-3.5 text-[var(--brand)] shrink-0" />
-                      <span>Bulk Entry</span>
-                    </button>
-                  </div>
-                )}
-              </div>
             </>
           )}
         </div>
@@ -566,54 +481,91 @@ export default function FinancialStatement() {
           </div>
 
           {scopeTier === 'property' && (
-            <select
-              aria-label="Select property"
-              value={effectivePropertyId ?? ''}
-              onChange={(e) =>
-                setSelectedPropertyId(
-                  e.target.value ? Number(e.target.value) : null
-                )
-              }
-              className="h-9 px-3 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] cursor-pointer max-w-[260px]"
-            >
-              {properties.length === 0 ? (
-                <option value="">No properties available</option>
-              ) : (
-                properties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} · {p.name}
-                  </option>
-                ))
-              )}
-            </select>
+            <SearchableScopeSelect
+              ariaLabel="Select property"
+              options={properties.map((p) => ({
+                id: p.id,
+                code: p.code,
+                name: p.name,
+              }))}
+              value={effectivePropertyId}
+              onChange={setSelectedPropertyId}
+              searchPlaceholder="Search property..."
+              emptyLabel="No properties available"
+              noResultsLabel="No matching properties"
+              className="w-[260px] max-w-full"
+            />
           )}
 
           {scopeTier === 'unit' && (
-            <select
-              aria-label="Select unit"
-              value={effectiveUnitId ?? ''}
-              onChange={(e) =>
-                setSelectedUnitId(
-                  e.target.value ? Number(e.target.value) : null
-                )
-              }
-              className="h-9 px-3 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] cursor-pointer max-w-[300px]"
-            >
-              {units.length === 0 ? (
-                <option value="">No units available</option>
-              ) : (
-                units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.display_code} · {u.name}
-                  </option>
-                ))
-              )}
-            </select>
+            <SearchableScopeSelect
+              ariaLabel="Select unit"
+              options={units.map((u) => ({
+                id: u.id,
+                code: u.display_code,
+                name: u.name,
+              }))}
+              value={effectiveUnitId}
+              onChange={setSelectedUnitId}
+              searchPlaceholder="Search unit..."
+              emptyLabel="No units available"
+              noResultsLabel="No matching units"
+              className="w-[300px] max-w-full"
+            />
           )}
         </div>
 
-        {/* Right: Time Scope Switcher + Period Stepper */}
+        {/* Right: Period Stepper + Time Scope Switcher */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Year / Month Stepper */}
+          {granularity === 'monthly' && (
+            <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg h-9 px-1 gap-1 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setSelectedYear((y) => y - 1)}
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                title="Previous year"
+              >
+                <ChevronLeft className="size-3.5" />
+              </button>
+              <span className="px-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                {selectedYear}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedYear((y) => y + 1)}
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                title="Next year"
+              >
+                <ChevronRight className="size-3.5" />
+              </button>
+            </div>
+          )}
+
+          {(granularity === 'weekly' || granularity === 'daily') && (
+            <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg h-9 px-1 gap-1 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => shiftActiveMonth(-1)}
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                title="Previous month"
+              >
+                <ChevronLeft className="size-3.5" />
+              </button>
+              <span className="px-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
+                {MONTH_FULL_NAMES[selectedMonth - 1]} {selectedYear}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftActiveMonth(1)}
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                title="Next month"
+              >
+                <ChevronRight className="size-3.5" />
+              </button>
+            </div>
+          )}
+
           <div
             role="tablist"
             aria-label="Time Granularity"
@@ -722,55 +674,6 @@ export default function FinancialStatement() {
               </div>
             )}
           </div>
-
-          {/* Year / Month Stepper */}
-          {granularity === 'monthly' && (
-            <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg h-9 px-1 gap-1 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setSelectedYear((y) => y - 1)}
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-                title="Previous year"
-              >
-                <ChevronLeft className="size-3.5" />
-              </button>
-              <span className="px-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
-                {selectedYear}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedYear((y) => y + 1)}
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-                title="Next year"
-              >
-                <ChevronRight className="size-3.5" />
-              </button>
-            </div>
-          )}
-
-          {(granularity === 'weekly' || granularity === 'daily') && (
-            <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg h-9 px-1 gap-1 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => shiftActiveMonth(-1)}
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-                title="Previous month"
-              >
-                <ChevronLeft className="size-3.5" />
-              </button>
-              <span className="px-2 text-xs font-semibold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
-                {MONTH_FULL_NAMES[selectedMonth - 1]} {selectedYear}
-              </span>
-              <button
-                type="button"
-                onClick={() => shiftActiveMonth(1)}
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-                title="Next month"
-              >
-                <ChevronRight className="size-3.5" />
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -796,10 +699,10 @@ export default function FinancialStatement() {
                 {matrix.columns.map((col) => (
                   <th
                     key={col.key}
-                    className={`sticky top-0 z-10 min-w-[110px] py-3 px-3.5 text-right border-b border-[var(--border-strong)] whitespace-nowrap ${
+                    className={`sticky top-0 min-w-[110px] py-3 px-3.5 text-right border-b border-[var(--border-strong)] whitespace-nowrap bg-[var(--bg-table-header)] ${
                       col.isTotal
-                        ? 'bg-[var(--bg-table-header)] border-l border-[var(--border-strong)] text-[var(--text-primary)]'
-                        : 'bg-[var(--bg-table-header)] text-[var(--brand-nav-text)]'
+                        ? 'right-0 z-30 border-l border-[var(--border-strong)] shadow-[-1px_0_0_var(--border-strong)] text-[var(--text-primary)]'
+                        : 'z-10 text-[var(--brand-nav-text)]'
                     }`}
                   >
                     <span className="block">{col.label}</span>
@@ -817,11 +720,18 @@ export default function FinancialStatement() {
               {isLoading ? (
                 Array.from({ length: 3 }).map((_, idx) => (
                   <tr key={idx} className="animate-pulse">
-                    <td className="sticky left-0 z-10 py-4 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)]">
+                    <td className="sticky left-0 z-20 py-4 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)]">
                       <div className="w-40 h-3.5 bg-[var(--bg-subtle)] rounded" />
                     </td>
                     {matrix.columns.map((col) => (
-                      <td key={col.key} className="py-4 px-3.5 text-right">
+                      <td
+                        key={col.key}
+                        className={`py-4 px-3.5 text-right ${
+                          col.isTotal
+                            ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
+                            : ''
+                        }`}
+                      >
                         <div className="w-16 h-3.5 bg-[var(--bg-subtle)] rounded ml-auto" />
                       </td>
                     ))}
@@ -829,27 +739,17 @@ export default function FinancialStatement() {
                 ))
               ) : (
                 <>
-                  {/* Collapsible Parent: Money In (Income) */}
-                  <tr
-                    onClick={() => setIsIncomeExpanded((prev) => !prev)}
-                    className="group bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]/65 transition-colors cursor-pointer"
-                  >
-                    <td className="sticky left-0 z-10 py-3.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-hover)]/65 shadow-[1px_0_0_var(--border-subtle)] font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors">
-                      <span className="inline-flex items-center gap-2">
-                        <ChevronRight
-                          className={`size-4 text-[var(--text-secondary)] transition-transform ${
-                            isIncomeExpanded ? 'rotate-90' : ''
-                          }`}
-                        />
-                        <span>Money In (Income)</span>
-                      </span>
+                  {/* Parent Section: Money In (Income) */}
+                  <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] transition-colors">
+                    <td className="sticky left-0 z-20 py-3.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors">
+                      Money In (Income)
                     </td>
                     {matrix.columns.map((col) => (
                       <td
                         key={col.key}
-                        className={`py-3.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                        className={`py-3.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           col.isTotal
-                            ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                            ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                             : ''
                         }`}
                       >
@@ -864,77 +764,66 @@ export default function FinancialStatement() {
                     ))}
                   </tr>
 
-                  {isIncomeExpanded &&
-                    (matrix.incomeCategories.length === 0 ? (
-                      <tr className="bg-[var(--bg-canvas)]/45">
-                        <td className="sticky left-0 z-10 py-2.5 pl-10 pr-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-muted)] italic whitespace-nowrap">
-                          No operating income recorded
+                  {matrix.incomeCategories.length === 0 ? (
+                    <tr className="bg-[color-mix(in_oklab,var(--bg-canvas)_45%,var(--bg-surface))]">
+                      <td className="sticky left-0 z-20 py-2.5 pl-8 pr-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-muted)] italic whitespace-nowrap">
+                        No operating income recorded
+                      </td>
+                      {matrix.columns.map((col) => (
+                        <td
+                          key={col.key}
+                          className={`py-2.5 px-3.5 text-right font-mono tabular-nums text-[var(--text-muted)] ${
+                            col.isTotal
+                              ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
+                              : ''
+                          }`}
+                        >
+                          —
+                        </td>
+                      ))}
+                    </tr>
+                  ) : (
+                    matrix.incomeCategories.map((catRow) => (
+                      <tr
+                        key={catRow.categoryId}
+                        className="group bg-[color-mix(in_oklab,var(--bg-canvas)_45%,var(--bg-surface))] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors"
+                      >
+                        <td className="sticky left-0 z-20 py-2.5 pl-8 pr-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
+                          {catRow.name}
                         </td>
                         {matrix.columns.map((col) => (
                           <td
                             key={col.key}
-                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums text-[var(--text-muted)] ${
+                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                               col.isTotal
-                                ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                 : ''
                             }`}
                           >
-                            —
+                            {renderAmountCell({
+                              amount: catRow.cells[col.key] ?? 0,
+                              col,
+                              categoryId: catRow.categoryId,
+                              tone: 'income',
+                              bold: Boolean(col.isTotal),
+                            })}
                           </td>
                         ))}
                       </tr>
-                    ) : (
-                      matrix.incomeCategories.map((catRow) => (
-                        <tr
-                          key={catRow.categoryId}
-                          className="group bg-[var(--bg-canvas)]/45 hover:bg-[var(--bg-hover)]/45 transition-colors"
-                        >
-                          <td className="sticky left-0 z-10 py-2.5 pl-10 pr-4 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-hover)]/45 shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
-                            {catRow.name}
-                          </td>
-                          {matrix.columns.map((col) => (
-                            <td
-                              key={col.key}
-                              className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
-                                col.isTotal
-                                  ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
-                                  : ''
-                              }`}
-                            >
-                              {renderAmountCell({
-                                amount: catRow.cells[col.key] ?? 0,
-                                col,
-                                categoryId: catRow.categoryId,
-                                tone: 'income',
-                                bold: Boolean(col.isTotal),
-                              })}
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    ))}
+                    ))
+                  )}
 
-                  {/* Collapsible Parent: Money Out (Expenses) */}
-                  <tr
-                    onClick={() => setIsExpenseExpanded((prev) => !prev)}
-                    className="group bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]/65 transition-colors cursor-pointer"
-                  >
-                    <td className="sticky left-0 z-10 py-3.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-hover)]/65 shadow-[1px_0_0_var(--border-subtle)] font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors">
-                      <span className="inline-flex items-center gap-2">
-                        <ChevronRight
-                          className={`size-4 text-[var(--text-secondary)] transition-transform ${
-                            isExpenseExpanded ? 'rotate-90' : ''
-                          }`}
-                        />
-                        <span>Money Out (Expenses)</span>
-                      </span>
+                  {/* Parent Section: Money Out (Expenses) */}
+                  <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] transition-colors">
+                    <td className="sticky left-0 z-20 py-3.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] font-semibold text-[var(--text-primary)] whitespace-nowrap transition-colors">
+                      Money Out (Expenses)
                     </td>
                     {matrix.columns.map((col) => (
                       <td
                         key={col.key}
-                        className={`py-3.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                        className={`py-3.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                           col.isTotal
-                            ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                            ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_65%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                             : ''
                         }`}
                       >
@@ -949,59 +838,58 @@ export default function FinancialStatement() {
                     ))}
                   </tr>
 
-                  {isExpenseExpanded &&
-                    (matrix.expenseCategories.length === 0 ? (
-                      <tr className="bg-[var(--bg-canvas)]/45">
-                        <td className="sticky left-0 z-10 py-2.5 pl-10 pr-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-muted)] italic whitespace-nowrap">
-                          No operating expenses recorded
+                  {matrix.expenseCategories.length === 0 ? (
+                    <tr className="bg-[color-mix(in_oklab,var(--bg-canvas)_45%,var(--bg-surface))]">
+                      <td className="sticky left-0 z-20 py-2.5 pl-8 pr-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-muted)] italic whitespace-nowrap">
+                        No operating expenses recorded
+                      </td>
+                      {matrix.columns.map((col) => (
+                        <td
+                          key={col.key}
+                          className={`py-2.5 px-3.5 text-right font-mono tabular-nums text-[var(--text-muted)] ${
+                            col.isTotal
+                              ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
+                              : ''
+                          }`}
+                        >
+                          —
+                        </td>
+                      ))}
+                    </tr>
+                  ) : (
+                    matrix.expenseCategories.map((catRow) => (
+                      <tr
+                        key={catRow.categoryId}
+                        className="group bg-[color-mix(in_oklab,var(--bg-canvas)_45%,var(--bg-surface))] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors"
+                      >
+                        <td className="sticky left-0 z-20 py-2.5 pl-8 pr-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
+                          {catRow.name}
                         </td>
                         {matrix.columns.map((col) => (
                           <td
                             key={col.key}
-                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums text-[var(--text-muted)] ${
+                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                               col.isTotal
-                                ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                 : ''
                             }`}
                           >
-                            —
+                            {renderAmountCell({
+                              amount: catRow.cells[col.key] ?? 0,
+                              col,
+                              categoryId: catRow.categoryId,
+                              tone: 'expense',
+                              bold: Boolean(col.isTotal),
+                            })}
                           </td>
                         ))}
                       </tr>
-                    ) : (
-                      matrix.expenseCategories.map((catRow) => (
-                        <tr
-                          key={catRow.categoryId}
-                          className="group bg-[var(--bg-canvas)]/45 hover:bg-[var(--bg-hover)]/45 transition-colors"
-                        >
-                          <td className="sticky left-0 z-10 py-2.5 pl-10 pr-4 bg-[var(--bg-surface)] group-hover:bg-[var(--bg-hover)]/45 shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
-                            {catRow.name}
-                          </td>
-                          {matrix.columns.map((col) => (
-                            <td
-                              key={col.key}
-                              className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
-                                col.isTotal
-                                  ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
-                                  : ''
-                              }`}
-                            >
-                              {renderAmountCell({
-                                amount: catRow.cells[col.key] ?? 0,
-                                col,
-                                categoryId: catRow.categoryId,
-                                tone: 'expense',
-                                bold: Boolean(col.isTotal),
-                              })}
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    ))}
+                    ))
+                  )}
 
                   {/* Paper-statement Net Profit Summary Row */}
-                  <tr className="bg-[var(--bg-subtle)]/55 border-t border-[var(--border-strong)] border-b-[3px] border-double border-[var(--text-primary)]/45">
-                    <td className="sticky left-0 z-10 py-3.5 px-4 bg-[var(--bg-subtle)] shadow-[1px_0_0_var(--border-strong)] font-serif text-sm font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                  <tr className="bg-[color-mix(in_oklab,var(--bg-subtle)_55%,var(--bg-surface))] border-t border-[var(--border-strong)] border-b-[3px] border-double border-[var(--text-primary)]/45">
+                    <td className="sticky left-0 z-20 py-3.5 px-4 bg-[var(--bg-subtle)] shadow-[1px_0_0_var(--border-strong)] font-serif text-sm font-semibold text-[var(--text-primary)] whitespace-nowrap">
                       Net Profit
                     </td>
                     {matrix.columns.map((col) => (
@@ -1009,7 +897,7 @@ export default function FinancialStatement() {
                         key={col.key}
                         className={`py-3.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
                           col.isTotal
-                            ? 'bg-[var(--bg-subtle)] border-l border-[var(--border-strong)]'
+                            ? 'sticky right-0 z-20 bg-[var(--bg-subtle)] border-l border-[var(--border-strong)] shadow-[-1px_0_0_var(--border-strong)]'
                             : ''
                         }`}
                       >
@@ -1027,25 +915,27 @@ export default function FinancialStatement() {
                   {/* Unit-Tier Partner Payout Split Footer (co-owned units only) */}
                   {scopeTier === 'unit' && matrix.partnerSplit && (
                     <Fragment>
-                      <tr className="bg-[var(--bg-canvas)]/70 border-t border-[var(--border-subtle)]">
+                      <tr className="bg-[color-mix(in_oklab,var(--bg-canvas)_70%,var(--bg-surface))] border-t border-[var(--border-subtle)]">
                         <td
                           colSpan={matrix.columns.length + 1}
-                          className="sticky left-0 z-10 pt-4 pb-1.5 px-4 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+                          className="pt-4 pb-1.5 px-4 bg-[color-mix(in_oklab,var(--bg-canvas)_70%,var(--bg-surface))] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
                         >
-                          Partner Payout Split
+                          <span className="sticky left-4 inline-block">
+                            Partner Payout Split
+                          </span>
                         </td>
                       </tr>
 
-                      <tr className="bg-[var(--bg-surface)]">
-                        <td className="sticky left-0 z-10 py-2.5 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap">
+                      <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors">
+                        <td className="sticky left-0 z-20 py-2.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
                           Owner Share ({matrix.partnerSplit.ownerSharePercent}%)
                         </td>
                         {matrix.columns.map((col) => (
                           <td
                             key={col.key}
-                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                               col.isTotal
-                                ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                 : ''
                             }`}
                           >
@@ -1060,16 +950,16 @@ export default function FinancialStatement() {
                         ))}
                       </tr>
 
-                      <tr className="bg-[var(--bg-surface)]">
-                        <td className="sticky left-0 z-10 py-2.5 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap">
+                      <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors">
+                        <td className="sticky left-0 z-20 py-2.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
                           KM Share ({100 - matrix.partnerSplit.ownerSharePercent}%)
                         </td>
                         {matrix.columns.map((col) => (
                           <td
                             key={col.key}
-                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                               col.isTotal
-                                ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                 : ''
                             }`}
                           >
@@ -1084,16 +974,16 @@ export default function FinancialStatement() {
                         ))}
                       </tr>
 
-                      <tr className="bg-[var(--bg-surface)]">
-                        <td className="sticky left-0 z-10 py-2.5 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap">
+                      <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors">
+                        <td className="sticky left-0 z-20 py-2.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
                           Owner Add-Backs
                         </td>
                         {matrix.columns.map((col) => (
                           <td
                             key={col.key}
-                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                            className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                               col.isTotal
-                                ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                 : ''
                             }`}
                           >
@@ -1109,16 +999,16 @@ export default function FinancialStatement() {
                       </tr>
 
                       {matrix.partnerSplit.hasSettlementAdjustments && (
-                        <tr className="bg-[var(--bg-surface)]">
-                          <td className="sticky left-0 z-10 py-2.5 px-4 bg-[var(--bg-surface)] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap">
+                        <tr className="group bg-[var(--bg-surface)] hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] transition-colors">
+                          <td className="sticky left-0 z-20 py-2.5 px-4 bg-[var(--bg-surface)] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] shadow-[1px_0_0_var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap transition-colors">
                             Owner Settlement Items
                           </td>
                           {matrix.columns.map((col) => (
                             <td
                               key={col.key}
-                              className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                              className={`py-2.5 px-3.5 text-right font-mono tabular-nums whitespace-nowrap transition-colors ${
                                 col.isTotal
-                                  ? 'bg-[var(--bg-subtle)]/40 border-l border-[var(--border-subtle)]'
+                                  ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_40%,var(--bg-surface))] group-hover:bg-[color-mix(in_oklab,var(--bg-hover)_45%,var(--bg-surface))] border-l border-[var(--border-subtle)] shadow-[-1px_0_0_var(--border-subtle)]'
                                   : ''
                               }`}
                             >
@@ -1137,8 +1027,8 @@ export default function FinancialStatement() {
                         </tr>
                       )}
 
-                      <tr className="bg-[var(--bg-subtle)]/35 border-t border-[var(--border-strong)]">
-                        <td className="sticky left-0 z-10 py-3 px-4 bg-[var(--bg-subtle)]/75 shadow-[1px_0_0_var(--border-strong)] font-semibold text-[var(--brand-nav-text)] whitespace-nowrap">
+                      <tr className="bg-[color-mix(in_oklab,var(--bg-subtle)_35%,var(--bg-surface))] border-t border-[var(--border-strong)]">
+                        <td className="sticky left-0 z-20 py-3 px-4 bg-[color-mix(in_oklab,var(--bg-subtle)_75%,var(--bg-surface))] shadow-[1px_0_0_var(--border-strong)] font-semibold text-[var(--brand-nav-text)] whitespace-nowrap">
                           Remittance
                         </td>
                         {matrix.columns.map((col) => {
@@ -1149,7 +1039,7 @@ export default function FinancialStatement() {
                               key={col.key}
                               className={`py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
                                 col.isTotal
-                                  ? 'bg-[var(--bg-subtle)]/65 border-l border-[var(--border-strong)]'
+                                  ? 'sticky right-0 z-20 bg-[color-mix(in_oklab,var(--bg-subtle)_65%,var(--bg-surface))] border-l border-[var(--border-strong)] shadow-[-1px_0_0_var(--border-strong)]'
                                   : ''
                               }`}
                             >
@@ -1190,41 +1080,6 @@ export default function FinancialStatement() {
           units={units}
           categories={categories}
           onSubmit={handleSubmitEntry}
-        />
-      )}
-
-      {isBulkModalOpen && (
-        <BulkLedgerModal
-          key={`stmt-bulk-${effectiveUnitId ?? 'any'}-${defaultModalAuditMonth}`}
-          isOpen={isBulkModalOpen}
-          onClose={() => setIsBulkModalOpen(false)}
-          units={units}
-          categories={categories}
-          defaultUnitId={
-            scopeTier === 'unit' && effectiveUnitId
-              ? effectiveUnitId
-              : undefined
-          }
-          defaultAuditMonth={defaultModalAuditMonth}
-          onSubmit={async (payload) => {
-            await bulkMutation.mutateAsync(payload);
-          }}
-        />
-      )}
-
-      {isGenerateModalOpen && (
-        <GenerateMonthlyModal
-          key={`stmt-gen-${effectiveUnitId ?? 'any'}-${defaultModalAuditMonth}`}
-          isOpen={isGenerateModalOpen}
-          onClose={() => setIsGenerateModalOpen(false)}
-          units={units}
-          defaultAuditMonth={defaultModalAuditMonth}
-          defaultUnitId={
-            scopeTier === 'unit' && effectiveUnitId
-              ? effectiveUnitId
-              : undefined
-          }
-          onGenerate={(payload) => generateMonthlyMutation.mutateAsync(payload)}
         />
       )}
     </div>

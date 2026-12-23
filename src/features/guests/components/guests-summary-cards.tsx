@@ -9,20 +9,22 @@ import type { Guest } from '../types';
 
 interface GuestsSummaryCardsProps {
   guests: Guest[];
+  totalCount?: number;
   isStaff: boolean;
 }
 
 export const GuestsSummaryCards: React.FC<GuestsSummaryCardsProps> = ({
   guests,
+  totalCount,
   isStaff,
 }) => {
-  const totalGuests = guests.length;
+  const totalGuests = totalCount ?? guests.length;
   const returningGuests = guests.filter(
     (g) => g.is_returning_guest ?? (g.total_stays !== undefined && g.total_stays >= 1)
   ).length;
   const vipGuests = guests.filter((g) => g.tag === 'vip').length;
   const blacklistedGuests = guests.filter((g) => g.tag === 'blacklisted').length;
-  const returningPct = totalGuests > 0 ? Math.round((returningGuests / totalGuests) * 100) : 0;
+  const returningPct = guests.length > 0 ? Math.round((returningGuests / guests.length) * 100) : 0;
 
   return (
     <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">

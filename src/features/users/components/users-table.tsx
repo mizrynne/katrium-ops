@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit2, Trash2, User, UserX, UserCheck, CheckCircle2, Clock } from 'lucide-react';
+import { Edit2, Trash2, User, UserX, UserCheck } from 'lucide-react';
 import { RowActionMenu } from '@/components/ui/row-action-menu';
 import { StickyHeaderTable } from '@/components/ui/sticky-header-table';
 import { TablePaginationFooter } from '@/components/ui/table-pagination-footer';
@@ -211,17 +211,17 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                 <td className="py-3.5 px-4 whitespace-nowrap">
                   {user.is_active ? (
                     <span className="inline-flex items-center gap-1.5 text-xs text-[var(--sage-text)] font-medium">
-                      <CheckCircle2 className="size-3.5 shrink-0" />
+                      <span className="size-1.5 rounded-full bg-[var(--sage-text)] shrink-0" aria-hidden="true" />
                       <span>Active</span>
                     </span>
                   ) : user.has_signed_in ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
-                      <UserX className="size-3.5 shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] font-medium">
+                      <span className="size-1.5 rounded-full bg-[var(--border-strong)] shrink-0" aria-hidden="true" />
                       <span>Inactive</span>
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)] font-medium">
-                      <Clock className="size-3.5 shrink-0" />
+                      <span className="size-1.5 rounded-full bg-[var(--warn-text)] shrink-0" aria-hidden="true" />
                       <span>Invited</span>
                     </span>
                   )}

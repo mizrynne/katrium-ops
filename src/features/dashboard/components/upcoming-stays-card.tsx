@@ -1,10 +1,5 @@
 import { Link } from 'react-router';
-import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  Clock,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   formatCompactPHP,
   type UpcomingStayItem,
@@ -102,18 +97,18 @@ export function UpcomingStaysCard({
                   </td>
                   <td className="py-3 px-3 whitespace-nowrap">
                     {stay.readiness === 'ready' ? (
-                      <span className="inline-flex items-center gap-1 font-medium text-[var(--sage-text)]">
-                        <Check className="size-3.5" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--sage-text)]">
+                        <span className="size-1.5 rounded-full bg-[var(--sage-text)] shrink-0" aria-hidden="true" />
                         <span>{stay.readinessLabel}</span>
                       </span>
                     ) : stay.readiness === 'sync_issue' ? (
-                      <span className="inline-flex items-center gap-1 font-medium text-[var(--danger-text)]">
-                        <AlertCircle className="size-3.5" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--danger-text)]">
+                        <span className="size-1.5 rounded-full bg-[var(--danger-text)] shrink-0" aria-hidden="true" />
                         <span>{stay.readinessLabel}</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 font-medium text-[var(--warn-text)]">
-                        <Clock className="size-3.5" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--warn-text)]">
+                        <span className="size-1.5 rounded-full bg-[var(--warn-text)] shrink-0" aria-hidden="true" />
                         <span>{stay.readinessLabel}</span>
                       </span>
                     )}

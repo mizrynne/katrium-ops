@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Unit } from '@/types/unit.types';
 import { formatNightlyRate, resolveUnitEffectiveRate } from '@/features/properties/rate-utils';
+import { UnitOwnerLabel } from './unit-owner-label';
 
 interface UnitDetailModalProps {
   isOpen: boolean;
@@ -195,11 +196,7 @@ export const UnitDetailModal: React.FC<UnitDetailModalProps> = ({
                     <Users className="size-3.5 text-[var(--text-muted)]" />
                     Unit Owner
                   </span>
-                  <span className="font-medium text-[var(--text-primary)] text-right">
-                    {unit.partner
-                      ? `${unit.partner.name} (${unit.partner.email})`
-                      : 'KM'}
-                  </span>
+                  <UnitOwnerLabel partner={unit.partner} showEmail className="text-right" />
                 </div>
 
                 <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-[var(--border-subtle)]">

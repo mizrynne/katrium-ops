@@ -3,12 +3,9 @@ import { Link } from 'react-router';
 import { AnimatePresence, motion } from 'framer-motion';
 import { format, addDays } from 'date-fns';
 import {
-  AlertCircle,
   ArrowRight,
   Banknote,
   CalendarCheck2,
-  Check,
-  Clock,
   Home,
   Users,
   X,
@@ -549,21 +546,18 @@ export function KpiBreakdownDrawer({
                                 {formatCompactPHP(stay.bookingValue)}
                               </span>
                               {stay.readiness === 'ready' ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--sage-text)]">
-                                  <Check className="size-3" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--sage-text)]">
+                                  <span className="size-1.5 rounded-full bg-[var(--sage-text)] shrink-0" aria-hidden="true" />
                                   {stay.readinessLabel}
                                 </span>
                               ) : stay.readiness === 'sync_issue' ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--danger-text)]">
-                                  <AlertCircle
-                                    className="size-3"
-                                    aria-hidden="true"
-                                  />
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--danger-text)]">
+                                  <span className="size-1.5 rounded-full bg-[var(--danger-text)] shrink-0" aria-hidden="true" />
                                   {stay.readinessLabel}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--warn-text)]">
-                                  <Clock className="size-3" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--warn-text)]">
+                                  <span className="size-1.5 rounded-full bg-[var(--warn-text)] shrink-0" aria-hidden="true" />
                                   {stay.readinessLabel}
                                   {stay.balanceDue > 0
                                     ? ` (${formatCompactPHP(stay.balanceDue)})`

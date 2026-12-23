@@ -4,9 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
   Search,
-  Filter,
   RefreshCw,
-  Building,
   AlertTriangle,
   X,
   User,
@@ -79,7 +77,7 @@ export default function BookingCalendar() {
   const guestIdParam = searchParams.get('guest_id');
   const guestFilterId = guestIdParam && !Number.isNaN(Number(guestIdParam)) ? Number(guestIdParam) : undefined;
 
-  const [currentDate, setCurrentDate] = useState<Date>(() => new Date(2026, 10, 1));
+  const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
 
   const [propertyFilter, setPropertyFilter] = useState<number | 'all'>('all');
   const [otaFilter, setOtaFilter] = useState<string>('all');
@@ -382,7 +380,7 @@ export default function BookingCalendar() {
 
       {/* Filter & Search Bar */}
       <div className="bg-[var(--bg-surface)] p-3 rounded-xl border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
             <input
@@ -397,53 +395,6 @@ export default function BookingCalendar() {
               className="w-full h-9 pl-8 pr-3 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden placeholder:text-[var(--text-muted)]"
             />
           </div>
-
-          <div className="flex items-center gap-1.5">
-            <Building className="size-3.5 text-[var(--text-muted)] shrink-0" />
-            <select
-              value={propertyFilter}
-              onChange={(e) => setPropertyFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-              className="h-9 px-2.5 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden cursor-pointer"
-            >
-              <option value="all">All Properties</option>
-              {uniqueProperties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Filter className="size-3.5 text-[var(--text-muted)] shrink-0" />
-            <select
-              value={otaFilter}
-              onChange={(e) => setOtaFilter(e.target.value)}
-              className="h-9 px-2.5 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden cursor-pointer"
-            >
-              <option value="all">All Channels</option>
-              <option value="direct">Ktrium</option>
-              <option value="airbnb">Airbnb</option>
-              <option value="booking">Booking.com</option>
-              <option value="agoda">Agoda</option>
-              <option value="block">Beds24 Blocks</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            aria-pressed={showCancelledOnly}
-            onClick={() => setShowCancelledOnly((prev) => !prev)}
-            className={`h-9 px-3 border rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              showCancelledOnly
-                ? 'bg-[var(--danger-wash)] border-[var(--danger-border)] text-[var(--danger-text)]'
-                : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            }`}
-            title={showCancelledOnly ? 'Showing cancelled bookings only (click to show active)' : 'Show only cancelled bookings'}
-          >
-            <Ban className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>Cancelled</span>
-          </button>
 
           {guestFilterId !== undefined && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--brand-nav-bg)] border border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-medium text-[11px]">
@@ -461,17 +412,62 @@ export default function BookingCalendar() {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 text-[var(--text-secondary)] text-xs tabular-nums">
-          <span>
-            <strong className="text-[var(--text-primary)] font-medium">{filteredUnits.length}</strong> units
-          </span>
-          <span className="text-[var(--border-strong)]">·</span>
-          <span>
-            <strong className="text-[var(--text-primary)] font-medium">{bookings.length}</strong>{' '}
-            {showCancelledOnly
-              ? `cancelled booking${bookings.length === 1 ? '' : 's'}`
-              : `booking${bookings.length === 1 ? '' : 's'}`}
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Filter by property"
+            value={propertyFilter}
+            onChange={(e) => setPropertyFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+            className="h-9 px-2.5 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden cursor-pointer"
+          >
+            <option value="all">All Properties</option>
+            {uniqueProperties.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by channel"
+            value={otaFilter}
+            onChange={(e) => setOtaFilter(e.target.value)}
+            className="h-9 px-2.5 border border-[var(--border-strong)] rounded-lg text-xs leading-normal bg-[var(--bg-input)] text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] outline-hidden cursor-pointer"
+          >
+            <option value="all">All Channels</option>
+            <option value="direct">Ktrium</option>
+            <option value="airbnb">Airbnb</option>
+            <option value="booking">Booking.com</option>
+            <option value="agoda">Agoda</option>
+            <option value="block">Beds24 Blocks</option>
+          </select>
+
+          <button
+            type="button"
+            aria-pressed={showCancelledOnly}
+            onClick={() => setShowCancelledOnly((prev) => !prev)}
+            className={`h-9 px-3 border rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              showCancelledOnly
+                ? 'bg-[var(--danger-wash)] border-[var(--danger-border)] text-[var(--danger-text)]'
+                : 'bg-[var(--bg-input)] border-[var(--border-strong)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            title={showCancelledOnly ? 'Showing cancelled bookings only (click to show active)' : 'Show only cancelled bookings'}
+          >
+            <Ban className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Cancelled</span>
+          </button>
+
+          <div className="flex items-center gap-2.5 text-[var(--text-secondary)] text-xs tabular-nums pl-1">
+            <span>
+              <strong className="text-[var(--text-primary)] font-medium">{filteredUnits.length}</strong> units
+            </span>
+            <span className="text-[var(--border-strong)]">·</span>
+            <span>
+              <strong className="text-[var(--text-primary)] font-medium">{bookings.length}</strong>{' '}
+              {showCancelledOnly
+                ? `cancelled booking${bookings.length === 1 ? '' : 's'}`
+                : `booking${bookings.length === 1 ? '' : 's'}`}
+            </span>
+          </div>
         </div>
       </div>
 

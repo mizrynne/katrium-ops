@@ -13,7 +13,6 @@ import {
     Users,
     Calculator,
     FileText,
-    SlidersHorizontal,
     Sun,
     Moon,
     X,
@@ -43,6 +42,7 @@ export function Sidebar({
     const [isMenuHovered, setIsMenuHovered] = useState(false);
 
     const isOnFinancialLedger = location.pathname === '/financial-ledger';
+    const isOnFinancialRules = location.pathname === '/financial-rules';
     const ledgerFromReports =
         isOnFinancialLedger &&
         (new URLSearchParams(location.search).get('from') === 'reports' ||
@@ -71,7 +71,6 @@ export function Sidebar({
             { name: 'Property Management', path: '/units', icon: House, permissions: ['view:units', 'manage:units'] },
             { name: 'Financial Statement', path: '/ledger', icon: Calculator, permissions: ['view:financials', 'manage:financials'] },
             { name: 'Financial Reports', path: '/reports', icon: FileText, permissions: ['view:financials', 'manage:financials', 'approve:financials'] },
-            { name: 'Financial Rules', path: '/financial-rules', icon: SlidersHorizontal, permissions: ['manage:financials'] },
             { name: 'User Management', path: '/users', icon: Users, permissions: ['manage:users'] }
         ];
 
@@ -160,9 +159,10 @@ export function Sidebar({
             <nav className="flex-1 mt-4 px-3 py-3 space-y-1 overflow-y-auto" aria-label="Primary Navigation">
                 {filteredNavItems.map((item) => {
                     const forcedActive =
-                        isOnFinancialLedger &&
-                        ((ledgerFromReports && item.path === '/reports') ||
-                            (!ledgerFromReports && item.path === '/ledger'));
+                        (isOnFinancialRules && item.path === '/ledger') ||
+                        (isOnFinancialLedger &&
+                            ((ledgerFromReports && item.path === '/reports') ||
+                                (!ledgerFromReports && item.path === '/ledger')));
 
                     return (
                         <NavLink

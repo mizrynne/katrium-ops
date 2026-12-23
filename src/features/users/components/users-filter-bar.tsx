@@ -1,6 +1,5 @@
 import React from 'react';
-import { Search, X, UserPlus, RefreshCw } from 'lucide-react';
-import { FilterPopover } from '@/components/ui/filter-popover';
+import { Search, X, UserPlus, RefreshCw, ChevronDown } from 'lucide-react';
 import type { RoleName } from '../types';
 
 interface UsersFilterBarProps {
@@ -28,16 +27,8 @@ export const UsersFilterBar: React.FC<UsersFilterBarProps> = ({
   onOpenCreate,
   totalUsers,
 }) => {
-  const activeFilterCount =
-    (roleFilter !== 'ALL' ? 1 : 0) + (statusFilter !== 'ALL' ? 1 : 0);
-
-  const handleResetFilters = () => {
-    onRoleFilterChange('ALL');
-    onStatusFilterChange('ALL');
-  };
-
   return (
-    <div className="shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+    <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       <div className="relative flex-1 max-w-md">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-[var(--text-muted)] pointer-events-none" />
         <input
@@ -67,75 +58,50 @@ export const UsersFilterBar: React.FC<UsersFilterBarProps> = ({
         )}
       </div>
 
-      <div className="flex items-center gap-2 self-end md:self-auto">
-        <span className="hidden lg:inline text-xs text-[var(--text-secondary)] tabular-nums mr-1.5">
+      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <span className="hidden xl:inline text-xs text-[var(--text-secondary)] tabular-nums mr-1">
           <strong className="text-[var(--text-primary)] font-semibold">{totalUsers}</strong> accounts
         </span>
 
-        <FilterPopover
-          activeCount={activeFilterCount}
-          onReset={handleResetFilters}
-        >
-          <div>
-            <span className="block text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-2">
-              Role
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['ALL', 'Superadmin', 'Manager', 'Partner'] as const).map((role) => {
-                const label =
-                  role === 'ALL'
-                    ? 'All Roles'
-                    : role === 'Superadmin'
-                    ? 'Super Admin'
-                    : role === 'Manager'
-                    ? 'Chat Agent'
-                    : 'Partner';
-                const isActive = roleFilter === role;
-                return (
-                  <button
-                    key={role}
-                    type="button"
-                    onClick={() => onRoleFilterChange(role)}
-                    className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer text-left ${
-                      isActive
-                        ? 'bg-[var(--brand-nav-bg)] border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-semibold'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        <div className="relative shrink-0">
+          <select
+            aria-label="Filter by role"
+            value={roleFilter}
+            onChange={(e) => onRoleFilterChange(e.target.value as RoleName | 'ALL')}
+            className="h-10 pl-3 pr-8 appearance-none bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] rounded-lg text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] transition-colors cursor-pointer"
+          >
+            <option value="ALL">All Roles</option>
+            <option value="Superadmin">Super Admin</option>
+            <option value="Manager">Chat Agent</option>
+            <option value="Partner">Partner</option>
+          </select>
+          <ChevronDown
+            className="size-3.5 text-[var(--text-secondary)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+        </div>
 
-          <div className="pt-3 border-t border-[var(--border-subtle)]">
-            <span className="block text-[11px] font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-2">
-              Account Status
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['ALL', 'ACTIVE', 'INACTIVE', 'INVITED'] as const).map((status) => {
-                const label =
-                  status === 'ALL' ? 'All' : status === 'ACTIVE' ? 'Active' : status === 'INACTIVE' ? 'Inactive' : 'Invited';
-                const isActive = statusFilter === status;
-                return (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => onStatusFilterChange(status)}
-                    className={`px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[var(--brand-nav-bg)] border-[var(--brand-nav-border)] text-[var(--brand-nav-text)] font-semibold'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </FilterPopover>
+        <div className="relative shrink-0">
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) =>
+              onStatusFilterChange(
+                e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE' | 'INVITED'
+              )
+            }
+            className="h-10 pl-3 pr-8 appearance-none bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-strong)] rounded-lg text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cta)]/25 focus:border-[var(--cta)] transition-colors cursor-pointer"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="INVITED">Invited</option>
+          </select>
+          <ChevronDown
+            className="size-3.5 text-[var(--text-secondary)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+        </div>
 
         <button
           type="button"
